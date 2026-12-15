@@ -11,6 +11,8 @@ export interface TextSourceOptions {
    * a block behind each line, 'none' leaves the picture alone. Default 'outline'.
    */
   backdrop?: 'outline' | 'box' | 'none';
+  /** Dots the backdrop clears round the text. Default null: scale + 1. */
+  margin?: number | null;
   /** Break lines between words to fit the screen. Default true. */
   wrap?: boolean;
   /** When the text is too long, show the end. Default true. */

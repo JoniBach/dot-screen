@@ -186,6 +186,7 @@ Type here and the words print over the picture.</textarea>
         </select>
         <span></span>
       </label>
+      <label>Border <input id="textMargin" type="range" min="0" max="10" step="1" value="2" /><output></output></label>
       <label>Text size <input id="textScale" type="range" min="1" max="6" step="1" value="1" /><output></output></label>
       <label>Print speed <input id="textSpeed" type="range" min="0" max="200" step="5" value="40" /><output></output></label>
 
@@ -337,7 +338,7 @@ Type here and the words print over the picture.</textarea>
           applyText();
         }
       };
-      for (const [id, option] of [['textScale', 'scale'], ['textSpeed', 'speed']]) {
+      for (const [id, option] of [['textScale', 'scale'], ['textSpeed', 'speed'], ['textMargin', 'margin']]) {
         const input = $(id);
         const show = () => (input.nextElementSibling.textContent = input.value);
         input.oninput = () => {

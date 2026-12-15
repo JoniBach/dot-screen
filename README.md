@@ -141,6 +141,7 @@ input.addEventListener('input', () => (text.text = input.value));
 | `align` | `'left'` | `'left'`, `'center'` or `'right'` |
 | `valign` | `'top'` | `'top'`, `'middle'` or `'bottom'` |
 | `backdrop` | `'outline'` | over a picture: `'outline'` clears a margin round each letter, `'box'` clears a block behind each line, `'none'` leaves the picture alone |
+| `margin` | `null` | how many dots the backdrop clears round the text; `null` means `scale + 1` |
 | `wrap` | `true` | break lines between words to fit the screen |
 | `follow` | `true` | when the text is longer than the screen, show the end of it |
 | `cursor` | `false` | a blinking block after the last printed character |
@@ -156,7 +157,7 @@ without the accent, curly quotes and long dashes print as plain ones, and
 anything else prints as a box.
 
 With the HTML element: `<dot-screen text="Hello" text-speed="30" text-cursor
-cell="2">`, plus `text-scale`, `text-align`, `text-valign` and `text-backdrop`.
+cell="2">`, plus `text-scale`, `text-align`, `text-valign`, `text-backdrop` and `text-margin`.
 Changing the `text` attribute updates the screen. With a picture as well, as in
 `<dot-screen src="photo.jpg" text="Loch Ness, 1934" text-valign="bottom">`, the
 text is laid over it.

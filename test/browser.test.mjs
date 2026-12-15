@@ -627,7 +627,20 @@ await test('overlay: text and pictures laid over the picture', async (page) => {
       return [r(5, 6), r(7, 6), r(0, 0), r(30, 15)].map((v) => Math.round(v * 10) / 10);
     };
     out.outline = probe();
-    text.set({ backdrop: 'none' });
+    // the border: how many dots are cleared round the letters
+    const cleared = (margin) => {
+      text.set({ margin });
+      s.render();
+      const r = radii(s, 5);
+      let n = 0; // empty cells to the right of the stem of the I, at (5, 6)
+      while (n < 20 && r(6 + n, 6) === 0) n++;
+      return n;
+    };
+    out.margins = [cleared(0), cleared(1), cleared(4), cleared(null)];
+    text.set({ backdrop: 'box', margin: 4 });
+    s.render();
+    out.boxMargin = [radii(s, 5)(11, 6), radii(s, 5)(12, 6) > 0];
+    text.set({ backdrop: 'none', margin: null });
     out.none = probe();
     text.set({ backdrop: 'box' });
     out.box = probe();
@@ -674,6 +687,9 @@ await test('overlay: text and pictures laid over the picture', async (page) => {
   assert.equal(out.running, true, 'text over a still picture keeps the screen redrawing');
   assert.ok(out.outline[0] === 2.3 && out.outline[1] === 0, `outline ${out.outline}`);
   assert.ok(near(out.outline[2], grey) && near(out.outline[3], grey), `picture shows away from the text: ${out.outline}`);
+  // at margin 4 the serif of the I, one column out, clears a fifth cell
+  assert.deepEqual(out.margins, [0, 1, 5, 2], 'margin 0, 1, 4 and automatic');
+  assert.deepEqual(out.boxMargin, [0, true], 'a box 4 dots wider than the letter');
   assert.ok(out.none[0] === 2.3 && near(out.none[1], grey) && near(out.none[2], grey), `none ${out.none}`);
   assert.ok(out.box[0] === 2.3 && out.box[1] === 0 && near(out.box[2], grey), `box ${out.box}`);
   assert.ok(out.inverted[0] === 2.3 && out.inverted[3] === 0, `inverted ${out.inverted}`);

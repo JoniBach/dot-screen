@@ -69,6 +69,7 @@ const DEFAULTS = {
   align: 'left', // 'left' | 'center' | 'right'
   valign: 'top', // 'top' | 'middle' | 'bottom'
   backdrop: 'outline', // over a picture: 'outline' | 'box' | 'none'
+  margin: null, // dots the backdrop clears round the text; null = scale + 1
   wrap: true, // break lines between words to fit the screen
   follow: true, // when the text is too long, show the end (as paper feeds)
   cursor: false, // a blinking block after the last printed character
@@ -204,6 +205,8 @@ export function textSource(options = {}) {
     const data = new Uint32Array(image.data.buffer);
     if (!over) data.fill(CLEAR);
     const size = o.scale;
+    const wanted = o.margin === null || o.margin === '' ? NaN : Number(o.margin);
+    const margin = Number.isFinite(wanted) ? Math.max(0, Math.round(wanted)) : size + 1;
     const inked = over && o.backdrop === 'outline' ? [] : null;
     const block = (x, y, w, h, colour) => {
       const x1 = Math.min(cols, x + w);
@@ -232,7 +235,6 @@ export function textSource(options = {}) {
       const cursorHere = cursorOn && n === current;
 
       if (over && o.backdrop === 'box' && (printed > 0 || cursorHere)) {
-        const margin = size + 1;
         const cells = Math.max(printed, 0) + (cursorHere ? 1 : 0);
         block(
           x0 - margin,
@@ -260,7 +262,7 @@ export function textSource(options = {}) {
 
     if (inked) {
       // Keep the picture's dots off the letters: clear a margin round the ink.
-      const reach = size + 1;
+      const reach = margin;
       for (const at of inked) {
         const px = at % cols;
         const py = (at - px) / cols;

@@ -9,7 +9,7 @@
  *   for="id"         an <img>, <video> or <canvas> already in the page
  *   webcam           the camera
  *   text="words"     text in a dot matrix font (with text-scale, text-speed,
- *                    text-align, text-valign, text-backdrop and text-cursor).
+ *                    text-align, text-valign, text-backdrop, text-margin and text-cursor).
  *                    With a picture as well, the text is laid over it.
  *   element.source   anything dotScreen() accepts, set from script
  *
@@ -41,6 +41,7 @@ const TEXT_ATTRIBUTES = [
   'text-align',
   'text-valign',
   'text-backdrop',
+  'text-margin',
   'text-cursor',
 ];
 const SOURCE_ATTRIBUTES = ['src', 'for', 'webcam', ...TEXT_ATTRIBUTES];
@@ -152,6 +153,7 @@ export class DotScreenElement extends Base {
     options.align = this.getAttribute('text-align') || 'left';
     options.valign = this.getAttribute('text-valign') || 'top';
     options.backdrop = this.getAttribute('text-backdrop') || 'outline';
+    options.margin = this.getAttribute('text-margin'); // null or '' = automatic
     options.cursor = this.hasAttribute('text-cursor');
     return options;
   }
