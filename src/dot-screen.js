@@ -13,6 +13,7 @@
 
 const DEFAULTS = {
   source: null, // image, video, canvas, ImageBitmap, or { frame(now, grid) }
+  overlay: null, // a source, or a list of them, laid over the picture
   cell: 6, // grid pitch in CSS pixels
   dotSize: 0.9, // largest dot diameter as a fraction of the pitch, up to 2
   mode: 'size', // 'size' | 'opacity' | 'threshold' | 'dither' | function
@@ -67,6 +68,9 @@ export function dotScreen(canvas, options = {}) {
   let pitch = 0; // drawing units between dot centres
   let rowPitch = 0;
   let pixels = null; // last sampled frame (RGBA, one pixel per dot)
+  let overlaySampler = null;
+  let octx = null;
+  let overlayPixels = []; // last sampled frame of each overlay
   let cells = new Uint8Array(2); // size and opacity per dot, 0 to 255
   const tone = new Float32Array(256);
   let raf = 0;
@@ -155,6 +159,7 @@ export function dotScreen(canvas, options = {}) {
         sampler.width = cols;
         sampler.height = rows;
         pixels = null;
+        overlayPixels = [];
         cells = new Uint8Array(cols * rows * 2);
       }
       changed = true;
@@ -164,40 +169,43 @@ export function dotScreen(canvas, options = {}) {
 
   // ---- one frame ---------------------------------------------------------
 
-  /** Copy the current source frame into the sampler, one pixel per dot. */
-  function sample(now) {
-    let src = opts.source;
-    if (src && typeof src.frame === 'function') src = src.frame(now, { cols, rows });
-    if (!src || !isReady(src)) return;
+  /**
+   * Read one frame of a source at one pixel per dot. Returns the RGBA pixels,
+   * or null when the source has nothing to show yet.
+   */
+  function read(source, now, context, fit, overlay) {
+    let src = source;
+    if (src && typeof src.frame === 'function') src = src.frame(now, { cols, rows, overlay });
+    if (!src || !isReady(src)) return null;
     const sw = src.videoWidth || src.naturalWidth || src.displayWidth || src.width;
     const sh = src.videoHeight || src.naturalHeight || src.displayHeight || src.height;
-    if (!sw || !sh) return;
+    if (!sw || !sh) return null;
 
     const gridAspect = (cols * pitch) / (rows * rowPitch);
     const srcAspect = sw / sh;
-    sctx.clearRect(0, 0, cols, rows);
-    sctx.imageSmoothingEnabled = true;
-    sctx.imageSmoothingQuality = 'high';
+    context.clearRect(0, 0, cols, rows);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
     if (sw === cols && sh === rows) {
       // Already one pixel per dot (text, for one): copy it as it is.
-      sctx.drawImage(src, 0, 0);
-    } else if (opts.fit === 'contain') {
+      context.drawImage(src, 0, 0);
+    } else if (fit === 'contain') {
       let dw = cols;
       let dh = rows;
       if (srcAspect > gridAspect) dh = (rows * gridAspect) / srcAspect;
       else dw = (cols * srcAspect) / gridAspect;
-      sctx.drawImage(src, (cols - dw) / 2, (rows - dh) / 2, dw, dh);
-    } else if (opts.fit === 'fill') {
-      sctx.drawImage(src, 0, 0, cols, rows);
+      context.drawImage(src, (cols - dw) / 2, (rows - dh) / 2, dw, dh);
+    } else if (fit === 'fill') {
+      context.drawImage(src, 0, 0, cols, rows);
     } else {
       let cw = sw;
       let ch = sh;
       if (srcAspect > gridAspect) cw = sh * gridAspect;
       else ch = sw / gridAspect;
-      sctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, cols, rows);
+      context.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, cols, rows);
     }
     try {
-      pixels = sctx.getImageData(0, 0, cols, rows).data;
+      return context.getImageData(0, 0, cols, rows).data;
     } catch (cause) {
       throw new Error(
         'dotScreen: cannot read the source pixels. A picture or video from ' +
@@ -207,26 +215,69 @@ export function dotScreen(canvas, options = {}) {
     }
   }
 
+  /** The overlay option as a list. */
+  function overlays() {
+    return opts.overlay ? [].concat(opts.overlay).filter(Boolean) : [];
+  }
+
+  /** Read the current frame of the source and of each overlay. */
+  function sample(now) {
+    pixels = read(opts.source, now, sctx, opts.fit, false) ?? pixels;
+    const list = overlays();
+    if (list.length) {
+      if (!octx) {
+        overlaySampler = makeCanvas(cols, rows);
+        octx = overlaySampler.getContext('2d', { willReadFrequently: true });
+      }
+      if (overlaySampler.width !== cols || overlaySampler.height !== rows) {
+        overlaySampler.width = cols;
+        overlaySampler.height = rows;
+      }
+    }
+    for (let n = 0; n < list.length; n++) {
+      overlayPixels[n] = read(list[n], now, octx, 'contain', true) ?? overlayPixels[n] ?? null;
+    }
+    overlayPixels.length = list.length;
+  }
+
   /** Turn the sampled pixels into a size and an opacity for every dot. */
   function shade() {
-    if (!pixels) {
+    const layers = overlayPixels.filter(Boolean);
+    if (!pixels && !layers.length) {
       cells.fill(0);
       return;
     }
     const mode = opts.mode;
     const custom = typeof mode === 'function' ? mode : null;
     const threshold = opts.threshold;
+    const top = layers.length - 1;
     let i = 0;
     let k = 0;
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++, i += 4, k += 2) {
         let size = 0;
         let alpha = 1;
-        const a = pixels[i + 3];
-        if (a !== 0) {
-          // Rec. 709 luma in integers; the weights add up to 256.
-          const luma = (pixels[i] * 54 + pixels[i + 1] * 183 + pixels[i + 2] * 19) >> 8;
-          const v = a === 255 ? tone[luma] : (tone[luma] * a) / 255;
+        let v = -1; // brightness of this dot, or -1 for nothing here
+
+        // An overlay's solid pixels replace the picture, untouched by the
+        // tone options and by invert: white is a full dot, black is no dot.
+        for (let n = top; n >= 0; n--) {
+          const layer = layers[n];
+          if (layer[i + 3] >= 128) {
+            v = ((layer[i] * 54 + layer[i + 1] * 183 + layer[i + 2] * 19) >> 8) / 255;
+            break;
+          }
+        }
+        if (v < 0 && pixels) {
+          const a = pixels[i + 3];
+          if (a !== 0) {
+            // Rec. 709 luma in integers; the weights add up to 256.
+            const luma = (pixels[i] * 54 + pixels[i + 1] * 183 + pixels[i + 2] * 19) >> 8;
+            v = a === 255 ? tone[luma] : (tone[luma] * a) / 255;
+          }
+        }
+
+        if (v >= 0) {
           if (custom) {
             const out = custom(v, col, row);
             if (typeof out === 'number') size = out;
@@ -348,8 +399,11 @@ export function dotScreen(canvas, options = {}) {
     }
     opts.source = source ?? null;
     pixels = null;
+    overlayPixels = [];
     const moving =
-      opts.animate === 'auto' ? isMoving(opts.source) : Boolean(opts.animate);
+      opts.animate === 'auto'
+        ? isMoving(opts.source) || overlays().some(isMoving)
+        : Boolean(opts.animate);
     if (moving) {
       start();
     } else {
@@ -370,7 +424,7 @@ export function dotScreen(canvas, options = {}) {
     Object.assign(opts, rest);
     buildTone();
     layout();
-    if ('source' in changes || 'animate' in changes) {
+    if ('source' in changes || 'animate' in changes || 'overlay' in changes) {
       setSource('source' in changes ? source : opts.source);
     } else {
       render();

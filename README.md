@@ -86,7 +86,7 @@ Its picture comes from one of:
 | `src="url"` | an image, GIF or video to load |
 | `for="id"` | an `<img>`, `<video>` or `<canvas>` already in the page |
 | `webcam` | the camera |
-| `text="words"` | text in the dot matrix font (see Text) |
+| `text="words"` | text in the dot matrix font; with a picture too, it is laid over the picture (see Text) |
 | `element.source = …` | anything in the Sources table below, set from script |
 
 Every option in the Options table is an attribute of the same name, with
@@ -115,6 +115,18 @@ text.text = 'Hello again';     // replace it; with a speed, only the new part pr
 text.print('\nAnother line');  // or add to the end
 ```
 
+Text can be the whole screen, as above, or part of a picture. Give it as the
+`overlay` and it is set into the picture's own dots:
+
+```js
+const caption = textSource({ text: 'Loch Ness, 1934', align: 'center', valign: 'bottom' });
+dotScreen(canvas, { source: photo, overlay: caption });
+```
+
+The letters are full dots whatever the picture, the tone options and `invert`
+do, so they read the same on a dark screen and on paper. `backdrop` keeps the
+picture's dots away from them.
+
 To follow a text box as someone types:
 
 ```js
@@ -127,6 +139,8 @@ input.addEventListener('input', () => (text.text = input.value));
 | `scale` | `1` | dots per font pixel; 2 doubles the size of the text |
 | `speed` | `0` | characters printed per second; 0 shows the text at once |
 | `align` | `'left'` | `'left'`, `'center'` or `'right'` |
+| `valign` | `'top'` | `'top'`, `'middle'` or `'bottom'` |
+| `backdrop` | `'outline'` | over a picture: `'outline'` clears a margin round each letter, `'box'` clears a block behind each line, `'none'` leaves the picture alone |
 | `wrap` | `true` | break lines between words to fit the screen |
 | `follow` | `true` | when the text is longer than the screen, show the end of it |
 | `cursor` | `false` | a blinking block after the last printed character |
@@ -142,8 +156,26 @@ without the accent, curly quotes and long dashes print as plain ones, and
 anything else prints as a box.
 
 With the HTML element: `<dot-screen text="Hello" text-speed="30" text-cursor
-cell="2">`, plus `text-scale` and `text-align`. Changing the `text` attribute
-updates the screen.
+cell="2">`, plus `text-scale`, `text-align`, `text-valign` and `text-backdrop`.
+Changing the `text` attribute updates the screen. With a picture as well, as in
+`<dot-screen src="photo.jpg" text="Loch Ness, 1934" text-valign="bottom">`, the
+text is laid over it.
+
+### Overlays
+
+`overlay` takes any source, or a list of them, not only text. Each is laid
+over the picture dot for dot: its solid white pixels are full dots, its solid
+black pixels are no dot, greys are shaded as the picture is, and its clear
+pixels let the picture through. A logo with a transparent background works as
+it is. Later overlays in a list lie over earlier ones.
+
+```js
+dotScreen(canvas, { source: video, overlay: [logoImage, caption] });
+```
+
+An overlay that is not the size of the grid is scaled to fit inside it. A
+source's `frame(now, grid)` is told when it is being used as an overlay by
+`grid.overlay`.
 
 ### SVG
 
@@ -186,7 +218,7 @@ for more (see Speed).
 | Text | `textSource({ text })` (see Text) |
 | Your own animation | any object with a `frame(now, grid)` method that returns one of the above |
 
-`frame` is given the time and the grid size, `{ cols, rows }`. A picture of
+`frame` is given the time and the grid size, `{ cols, rows, overlay }`. A picture of
 exactly that many pixels is shown one pixel per dot, with no scaling, which is
 how the text stays sharp.
 
@@ -201,6 +233,7 @@ attribute, because the browser will not let a page read their pixels otherwise.
 | Option | Default | Meaning |
 |---|---|---|
 | `source` | `null` | what to show (see above) |
+| `overlay` | `null` | a source, or a list of them, laid over the picture (see Overlays) |
 | `cell` | `6` | distance between dot centres, in CSS pixels |
 | `dotSize` | `0.9` | largest dot diameter as a fraction of `cell`; above 1 the dots merge (up to 2) |
 | `mode` | `'size'` | how brightness is shown (see below) |

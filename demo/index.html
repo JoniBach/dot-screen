@@ -70,6 +70,11 @@
         border-radius: 6px;
         resize: vertical;
       }
+      #panel .pair {
+        display: flex;
+        gap: 4px;
+        min-width: 0;
+      }
       #panel output {
         text-align: right;
         font-variant-numeric: tabular-nums;
@@ -141,15 +146,46 @@
         <button id="demo" type="button">Demo animation</button>
         <button id="open" type="button">Open file…</button>
         <button id="webcam" type="button">Webcam</button>
-        <button id="words" type="button">Text</button>
         <button id="save" type="button">Save SVG</button>
       </div>
       <input id="file" type="file" accept="image/*,video/*" hidden />
 
-      <textarea id="text" rows="4" aria-label="Text to print on the screen" spellcheck="false">
-dot-screen prints text too.
-
-Type here and the screen follows, one dot for every pixel of a 5 x 7 dot matrix font: ABCDEFGHIJKLM nopqrstuvwxyz 0123456789 !?&@#</textarea>
+      <textarea id="text" rows="3" aria-label="Text to print on the screen" spellcheck="false">
+Type here and the words print over the picture.</textarea>
+      <label>
+        Text
+        <select id="textMode">
+          <option value="off">Off</option>
+          <option value="over">Over the picture</option>
+          <option value="only">Text only</option>
+        </select>
+        <span></span>
+      </label>
+      <label>
+        Place
+        <span class="pair">
+          <select id="textAlign" aria-label="Text across">
+            <option value="left">Left</option>
+            <option value="center">Centre</option>
+            <option value="right">Right</option>
+          </select>
+          <select id="textValign" aria-label="Text down">
+            <option value="top">Top</option>
+            <option value="middle">Middle</option>
+            <option value="bottom">Bottom</option>
+          </select>
+        </span>
+        <span></span>
+      </label>
+      <label>
+        Backdrop
+        <select id="textBackdrop">
+          <option value="outline">Outline</option>
+          <option value="box">Box</option>
+          <option value="none">None</option>
+        </select>
+        <span></span>
+      </label>
       <label>Text size <input id="textScale" type="range" min="1" max="6" step="1" value="1" /><output></output></label>
       <label>Print speed <input id="textSpeed" type="range" min="0" max="200" step="5" value="40" /><output></output></label>
 
@@ -244,19 +280,21 @@ Type here and the screen follows, one dot for every pixel of a 5 x 7 dot matrix 
         };
       }
 
-      const screen = dotScreen($('screen'), { source: demoSource() });
+      let picture = demoSource(); // the picture source in use
+      let pictureLabel = 'demo animation';
+      const screen = dotScreen($('screen'), { source: picture });
       window.screenApi = screen; // handy in the console
 
-      let current = null;
       async function use(makeSource, label) {
         try {
           status.className = '';
           status.textContent = `Loading ${label}…`;
           const source = await makeSource();
-          current?.close?.();
-          current = source;
-          screen.setSource(source);
-          sourceLabel = label;
+          picture?.close?.();
+          picture = source;
+          pictureLabel = label;
+          if ($('textMode').value === 'only') $('textMode').value = 'over';
+          applyText();
         } catch (error) {
           status.className = 'error';
           status.textContent = error.message;
@@ -264,22 +302,40 @@ Type here and the screen follows, one dot for every pixel of a 5 x 7 dot matrix 
         }
       }
 
-      // Text: every font pixel is one dot, so it wants a fine pitch.
+      // Text is a source too: lay it over the picture, or show it alone.
       const words = textSource({ text: $('text').value, speed: 40, cursor: true });
-      function showText() {
-        if (screen.options.source === words) return;
-        words.restart();
-        use(async () => words, 'text');
-        const fine = innerWidth < 700 ? 2 : 3; // more characters on a phone
-        if (screen.options.cell > fine) {
-          $('cell').value = fine;
-          $('cell').oninput();
+      window.words = words;
+      function applyText() {
+        const how = $('textMode').value;
+        const { source, overlay } = screen.options;
+        if (how === 'only') {
+          if (source !== words) {
+            words.restart();
+            screen.set({ source: words, overlay: null });
+            // Every font pixel is one dot, so a page of text wants a fine pitch.
+            const fine = innerWidth < 700 ? 2 : 3;
+            if (screen.options.cell > fine) {
+              $('cell').value = fine;
+              $('cell').oninput();
+            }
+          }
+          sourceLabel = 'text';
+        } else {
+          const wanted = how === 'over' ? words : null;
+          if (source !== picture || overlay !== wanted) {
+            if (wanted && overlay !== words) words.restart();
+            screen.set({ source: picture, overlay: wanted });
+          }
+          sourceLabel = wanted ? `${pictureLabel} + text` : pictureLabel;
         }
       }
-      $('words').onclick = showText;
+      $('textMode').onchange = applyText;
       $('text').oninput = () => {
         words.text = $('text').value;
-        showText();
+        if ($('textMode').value === 'off') {
+          $('textMode').value = 'over';
+          applyText();
+        }
       };
       for (const [id, option] of [['textScale', 'scale'], ['textSpeed', 'speed']]) {
         const input = $(id);
@@ -289,6 +345,9 @@ Type here and the screen follows, one dot for every pixel of a 5 x 7 dot matrix 
           show();
         };
         show();
+      }
+      for (const [id, option] of [['textAlign', 'align'], ['textValign', 'valign'], ['textBackdrop', 'backdrop']]) {
+        $(id).onchange = (event) => words.set({ [option]: event.target.value });
       }
 
       $('demo').onclick = () => use(async () => demoSource(), 'demo animation');

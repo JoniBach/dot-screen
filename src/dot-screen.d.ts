@@ -14,7 +14,10 @@ export interface FrameSource {
    * Called for every frame with the time and the grid size. A picture of
    * exactly cols x rows pixels is shown one pixel per dot, with no scaling.
    */
-  frame(now: number, grid: { cols: number; rows: number }): CanvasImageSource | null | undefined;
+  frame(
+    now: number,
+    grid: { cols: number; rows: number; overlay: boolean },
+  ): CanvasImageSource | null | undefined;
   animated?: boolean;
   close?(): void;
 }
@@ -23,6 +26,12 @@ export type DotSource = CanvasImageSource | FrameSource;
 
 export interface DotScreenOptions {
   source?: DotSource | null;
+  /**
+   * A source, or a list of them, laid over the picture. Its solid white
+   * pixels are full dots, its solid black pixels are no dot, and its clear
+   * pixels let the picture through.
+   */
+  overlay?: DotSource | DotSource[] | null;
   /** Grid pitch in CSS pixels. Default 6. */
   cell?: number;
   /** Largest dot diameter as a fraction of the pitch, up to 2. Default 0.9. */

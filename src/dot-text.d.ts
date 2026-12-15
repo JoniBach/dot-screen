@@ -5,6 +5,12 @@ export interface TextSourceOptions {
   /** Characters printed per second; 0 shows the text at once. Default 0. */
   speed?: number;
   align?: 'left' | 'center' | 'right';
+  valign?: 'top' | 'middle' | 'bottom';
+  /**
+   * Over a picture: 'outline' clears a margin round each letter, 'box' clears
+   * a block behind each line, 'none' leaves the picture alone. Default 'outline'.
+   */
+  backdrop?: 'outline' | 'box' | 'none';
   /** Break lines between words to fit the screen. Default true. */
   wrap?: boolean;
   /** When the text is too long, show the end. Default true. */
@@ -21,7 +27,10 @@ export interface TextSourceOptions {
 
 export interface TextSource {
   readonly animated: true;
-  frame(now?: number, grid?: { cols: number; rows: number }): CanvasImageSource;
+  frame(
+    now?: number,
+    grid?: { cols: number; rows: number; overlay?: boolean },
+  ): CanvasImageSource;
   set(changes: TextSourceOptions): TextSource;
   /** Add to the end of the text, as a printer would. */
   print(more: string): TextSource;

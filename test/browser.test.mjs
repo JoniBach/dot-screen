@@ -602,10 +602,92 @@ await test('text: font, wrapping, printing and the text attribute', async (page)
   );
 });
 
-await test('element demo page shows six screens', async (page) => {
+await test('overlay: text and pictures laid over the picture', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    // radius of the dot at a grid cell, read from the SVG export (0 if absent)
+    const radii = (screen, pitch) => {
+      const map = new Map();
+      const doc = new DOMParser().parseFromString(screen.toSVG(), 'image/svg+xml');
+      for (const c of doc.querySelectorAll('circle')) {
+        map.set(`${Math.floor(c.getAttribute('cx') / pitch)},${Math.floor(c.getAttribute('cy') / pitch)}`, Number(c.getAttribute('r')));
+      }
+      return (col, row) => map.get(`${col},${row}`) ?? 0;
+    };
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'display:block;width:200px;height:100px';
+    document.body.append(canvas);
+    const text = textSource({ text: 'I', padding: 3 });
+    const s = dotScreen(canvas, { source: solid(128), overlay: text, cell: 5, pixelRatio: 1 });
+    const out = { running: s.running };
+    const probe = () => {
+      s.render();
+      const r = radii(s, 5);
+      // the stem of the I, a cell beside it, the corner of the screen, far away
+      return [r(5, 6), r(7, 6), r(0, 0), r(30, 15)].map((v) => Math.round(v * 10) / 10);
+    };
+    out.outline = probe();
+    text.set({ backdrop: 'none' });
+    out.none = probe();
+    text.set({ backdrop: 'box' });
+    out.box = probe();
+    s.set({ invert: true, brightness: 0.5 });
+    out.inverted = probe(); // the picture goes dark; the text does not
+    s.set({ invert: false, brightness: 0 });
+    text.set({ backdrop: 'outline', valign: 'bottom', align: 'right' });
+    s.render();
+    const r = radii(s, 5);
+    out.placed = [r(5, 6) > 1 && r(5, 6) < 2.25, r(34, 14), r(34, 6)];
+
+    // any picture with clear parts can be an overlay; the last one wins
+    const logo = new OffscreenCanvas(40, 20);
+    const g = logo.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 4, 4);
+    g.fillStyle = '#000';
+    g.fillRect(4, 0, 4, 4);
+    s.set({ overlay: [text, logo] });
+    s.render();
+    const both = radii(s, 5);
+    out.logo = [both(1, 1), both(5, 1), both(10, 1) > 0, both(34, 14)];
+    s.set({ overlay: null, source: null });
+    out.cleared = new DOMParser().parseFromString(s.toSVG(), 'image/svg+xml').querySelectorAll('circle').length;
+    s.set({ overlay: text });
+    s.render();
+    out.textAlone = radii(s, 5)(34, 14);
+
+    // the element: a picture and a text attribute together
+    await import('/src/dot-screen-element.js');
+    const bands = solid(128);
+    bands.id = 'bands';
+    document.body.append(bands);
+    document.body.insertAdjacentHTML('beforeend', '<dot-screen id="el" for="bands" text="I" cell="5" pixel-ratio="1" style="width:200px;height:100px;aspect-ratio:auto"></dot-screen>');
+    const el = document.getElementById('el');
+    const options = el.screen.options;
+    out.element = { picture: options.source === bands, over: options.overlay === el.textSource };
+    el.removeAttribute('for');
+    out.element.alone = el.screen.options.source === el.textSource && el.screen.options.overlay === null;
+    return out;
+  });
+  const grey = 2.25 * Math.sqrt(128 / 255); // radius of a mid-grey dot
+  const near = (value, want) => Math.abs(value - want) < 0.11;
+  assert.equal(out.running, true, 'text over a still picture keeps the screen redrawing');
+  assert.ok(out.outline[0] === 2.3 && out.outline[1] === 0, `outline ${out.outline}`);
+  assert.ok(near(out.outline[2], grey) && near(out.outline[3], grey), `picture shows away from the text: ${out.outline}`);
+  assert.ok(out.none[0] === 2.3 && near(out.none[1], grey) && near(out.none[2], grey), `none ${out.none}`);
+  assert.ok(out.box[0] === 2.3 && out.box[1] === 0 && near(out.box[2], grey), `box ${out.box}`);
+  assert.ok(out.inverted[0] === 2.3 && out.inverted[3] === 0, `inverted ${out.inverted}`);
+  assert.deepEqual(out.placed, [true, 2.25, 0], 'the I moved to the bottom right');
+  assert.deepEqual(out.logo, [2.25, 0, true, 2.25]);
+  assert.equal(out.cleared, 0);
+  assert.equal(out.textAlone, 2.25);
+  assert.deepEqual(out.element, { picture: true, over: true, alone: true });
+});
+
+await test('element demo page shows seven screens', async (page) => {
   await page.goto(`${base}/demo/element.html`);
   await page.waitForFunction(
-    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 6,
+    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 7,
   );
   await page.waitForTimeout(300);
   await page.screenshot({ path: '/tmp/dot-screen-element.png' });

@@ -9,7 +9,8 @@
  *   for="id"         an <img>, <video> or <canvas> already in the page
  *   webcam           the camera
  *   text="words"     text in a dot matrix font (with text-scale, text-speed,
- *                    text-align and text-cursor)
+ *                    text-align, text-valign, text-backdrop and text-cursor).
+ *                    With a picture as well, the text is laid over it.
  *   element.source   anything dotScreen() accepts, set from script
  *
  * renderer="svg" draws with <circle> elements instead of a canvas.
@@ -33,7 +34,15 @@ const ATTRIBUTES = {
   'pixel-ratio': ['pixelRatio', 'number'],
   invert: ['invert', 'flag'],
 };
-const TEXT_ATTRIBUTES = ['text', 'text-scale', 'text-speed', 'text-align', 'text-cursor'];
+const TEXT_ATTRIBUTES = [
+  'text',
+  'text-scale',
+  'text-speed',
+  'text-align',
+  'text-valign',
+  'text-backdrop',
+  'text-cursor',
+];
 const SOURCE_ATTRIBUTES = ['src', 'for', 'webcam', ...TEXT_ATTRIBUTES];
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -82,7 +91,8 @@ export class DotScreenElement extends Base {
 
   attributeChangedCallback(name, before, after) {
     if (!this.#screen || before === after) return;
-    const showingText = this.#text && this.#screen.options.source === this.#text;
+    const { source, overlay } = this.#screen.options;
+    const showingText = this.#text && (source === this.#text || overlay === this.#text);
     if (showingText && TEXT_ATTRIBUTES.includes(name) && this.hasAttribute('text')) {
       this.#text.set(this.#textOptions()); // change the words, keep the screen
     } else if (SOURCE_ATTRIBUTES.includes(name)) this.#loadSource();
@@ -140,6 +150,8 @@ export class DotScreenElement extends Base {
     options.scale = scale > 0 ? scale : 1;
     options.speed = speed > 0 ? speed : 0;
     options.align = this.getAttribute('text-align') || 'left';
+    options.valign = this.getAttribute('text-valign') || 'top';
+    options.backdrop = this.getAttribute('text-backdrop') || 'outline';
     options.cursor = this.hasAttribute('text-cursor');
     return options;
   }
@@ -166,9 +178,15 @@ export class DotScreenElement extends Base {
       } else if (this.hasAttribute('webcam')) {
         source = await webcamSource();
         owned = true;
-      } else if (this.hasAttribute('text')) {
+      }
+      // Text is the picture when there is no other, and lies over one when
+      // there is.
+      let overlay = null;
+      if (this.hasAttribute('text')) {
         this.#text ??= textSource();
-        source = this.#text.set(this.#textOptions());
+        this.#text.set(this.#textOptions());
+        if (source) overlay = this.#text;
+        else source = this.#text;
       }
       if (request !== this.#request || screen !== this.#screen) {
         if (owned) source?.close?.(); // replaced while it was loading
@@ -176,7 +194,7 @@ export class DotScreenElement extends Base {
       }
       this.#release();
       if (owned) this.#owned = source;
-      screen.setSource(source);
+      screen.set({ source, overlay });
       if (source) this.dispatchEvent(new Event('load'));
     } catch (error) {
       if (request !== this.#request) return;

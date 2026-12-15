@@ -6,6 +6,8 @@
  *   const text = textSource({ text: 'Hello', speed: 30 });
  *   dotScreen(canvas, { source: text, cell: 3 });
  *   text.text = 'Hello again';
+ *
+ * Or lay it over a picture: dotScreen(canvas, { source: video, overlay: text }).
  */
 
 // The classic 5 x 7 character-display font, ASCII 32 to 126, then a box for
@@ -65,6 +67,8 @@ const DEFAULTS = {
   scale: 1, // dots per font pixel: 1 is the smallest, densest text
   speed: 0, // characters printed per second; 0 shows the text at once
   align: 'left', // 'left' | 'center' | 'right'
+  valign: 'top', // 'top' | 'middle' | 'bottom'
+  backdrop: 'outline', // over a picture: 'outline' | 'box' | 'none'
   wrap: true, // break lines between words to fit the screen
   follow: true, // when the text is too long, show the end (as paper feeds)
   cursor: false, // a blinking block after the last printed character
@@ -148,6 +152,7 @@ export function textSource(options = {}) {
   let lastTime = null;
   let dirty = true;
   let drawnKey = '';
+  let over = false; // drawn over a picture, so the page is clear
 
   function setText(value) {
     const next = printable(value);
@@ -189,41 +194,84 @@ export function textSource(options = {}) {
     let current = 0;
     while (current < lines.length - 1 && lines[current + 1][0] <= count) current++;
     const first = o.follow ? Math.max(0, current - m.visible + 1) : 0;
+    const last = Math.min(lines.length, first + m.visible);
 
+    // As the whole screen the page is solid black. Over a picture it is
+    // clear, with black only where the backdrop keeps the picture away.
+    const INK = 0xffffffff;
+    const CLEAR = 0xff000000;
     const image = ctx.createImageData(cols, rows);
     const data = new Uint32Array(image.data.buffer);
-    data.fill(0xff000000);
+    if (!over) data.fill(CLEAR);
     const size = o.scale;
-    const block = (x, y, w, h) => {
+    const inked = over && o.backdrop === 'outline' ? [] : null;
+    const block = (x, y, w, h, colour) => {
       const x1 = Math.min(cols, x + w);
       const y1 = Math.min(rows, y + h);
       for (let py = Math.max(0, y); py < y1; py++) {
-        for (let px = Math.max(0, x); px < x1; px++) data[py * cols + px] = 0xffffffff;
+        for (let px = Math.max(0, x); px < x1; px++) {
+          data[py * cols + px] = colour;
+          if (inked && colour === INK) inked.push(py * cols + px);
+        }
       }
     };
 
-    const last = Math.min(lines.length, first + m.visible);
+    const height = (last - first) * m.lineAdvance - o.lineSpacing * size;
+    let top = o.padding;
+    if (o.valign === 'middle') top = Math.floor((rows - height) / 2);
+    else if (o.valign === 'bottom') top = rows - o.padding - height - DESCENT * size;
+
     for (let n = first; n < last; n++) {
       const [start, end] = lines[n];
       const width = (end - start) * m.advance - o.letterSpacing * size;
       let x0 = o.padding;
       if (o.align === 'center') x0 = Math.floor((cols - width) / 2);
       else if (o.align === 'right') x0 = cols - o.padding - width;
-      const y0 = o.padding + (n - first) * m.lineAdvance;
+      const y0 = top + (n - first) * m.lineAdvance;
+      const printed = Math.min(end, count) - start;
+      const cursorHere = cursorOn && n === current;
 
+      if (over && o.backdrop === 'box' && (printed > 0 || cursorHere)) {
+        const margin = size + 1;
+        const cells = Math.max(printed, 0) + (cursorHere ? 1 : 0);
+        block(
+          x0 - margin,
+          y0 - margin,
+          cells * m.advance - o.letterSpacing * size + margin * 2,
+          (GLYPH_HEIGHT + DESCENT) * size + margin * 2,
+          CLEAR,
+        );
+      }
       for (let i = start; i < end && i < count; i++) {
         const glyph = (text.charCodeAt(i) - 32) * GLYPH_WIDTH;
         const x = x0 + (i - start) * m.advance;
         for (let gx = 0; gx < GLYPH_WIDTH; gx++) {
           const bits = FONT[glyph + gx];
           for (let gy = 0; bits >> gy; gy++) {
-            if ((bits >> gy) & 1) block(x + gx * size, y0 + gy * size, size, size);
+            if ((bits >> gy) & 1) block(x + gx * size, y0 + gy * size, size, size, INK);
           }
         }
       }
-      if (cursorOn && n === current) {
+      if (cursorHere) {
         const at = Math.min(Math.max(count, start), end) - start;
-        block(x0 + at * m.advance, y0, GLYPH_WIDTH * size, GLYPH_HEIGHT * size);
+        block(x0 + at * m.advance, y0, GLYPH_WIDTH * size, GLYPH_HEIGHT * size, INK);
+      }
+    }
+
+    if (inked) {
+      // Keep the picture's dots off the letters: clear a margin round the ink.
+      const reach = size + 1;
+      for (const at of inked) {
+        const px = at % cols;
+        const py = (at - px) / cols;
+        for (let dy = -reach; dy <= reach; dy++) {
+          const y = py + dy;
+          if (y < 0 || y >= rows) continue;
+          for (let dx = -reach; dx <= reach; dx++) {
+            const x = px + dx;
+            if (x >= 0 && x < cols && data[y * cols + x] === 0) data[y * cols + x] = CLEAR;
+          }
+        }
       }
     }
     ctx.putImageData(image, 0, 0);
@@ -254,6 +302,10 @@ export function textSource(options = {}) {
 
       const count = Math.min(text.length, Math.floor(shown));
       const cursorOn = Boolean(o.cursor) && (count < text.length || Math.floor(now / 500) % 2 === 0);
+      if (Boolean(grid?.overlay) !== over) {
+        over = Boolean(grid?.overlay);
+        dirty = true;
+      }
       const key = `${count}|${cursorOn}`;
       if (dirty || key !== drawnKey) {
         draw(count, cursorOn);
