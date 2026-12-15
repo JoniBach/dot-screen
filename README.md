@@ -34,9 +34,9 @@ With no build step, import it straight from a CDN in a page:
 
 ## Try it
 
-Live: [demo](https://jonibach.github.io/dot-screen/demo/),
-[the HTML element](https://jonibach.github.io/dot-screen/demo/element.html) and
-[a site built from one JSON file](https://jonibach.github.io/dot-screen/demo/site.html).
+Live: [a site made of dots, built from one JSON file](https://jonibach.github.io/dot-screen/),
+[the picture and video demo](https://jonibach.github.io/dot-screen/demo/) and
+[the HTML element](https://jonibach.github.io/dot-screen/demo/element.html).
 
 To run it yourself:
 

@@ -200,6 +200,11 @@
         "text": "The code",
         "href": "https://github.com/JoniBach/dot-screen",
         "newTab": true
+      },
+      {
+        "type": "button",
+        "text": "Picture and video demo",
+        "href": "./"
       }
     ],
     "blocks": [
