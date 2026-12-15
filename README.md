@@ -173,8 +173,8 @@ text is laid over it.
 `overlay` takes any source, or a list of them, not only text. Each is laid
 over the picture dot for dot: its solid white pixels are full dots, its solid
 black pixels are no dot, greys are shaded as the picture is, and its clear
-pixels let the picture through. A logo with a transparent background works as
-it is. Later overlays in a list lie over earlier ones.
+pixels let the picture through. A part-clear pixel is mixed with what is under
+it. A logo with a transparent background works as it is. Later overlays in a list lie over earlier ones.
 
 ```js
 dotScreen(canvas, { source: video, overlay: [logoImage, caption] });
@@ -381,7 +381,7 @@ with it.
 
 | Element | Attributes | Is |
 |---|---|---|
-| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
+| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `grid`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
 | `<dot-heading>` | `level`, and those of `<dot-text>` | a heading; levels 1 to 3 are set larger |
 | `<dot-text>` | `scale`, `align`, `speed`, `cursor`, `backdrop`, `margin` | a block of text; a blank line starts a paragraph |
 | `<dot-image>` | `src`, `alt`, `ratio`, `fit` | a picture, or a video if `src` is one |
@@ -394,6 +394,13 @@ The themes are `led` (white on black), `paper` (ink on cream), `amber` and
 pitch used on windows under 600 pixels wide. Text is set at its `scale` or the
 largest size below it that fits the width, so headings shrink on a phone. In
 CSS, `var(--dot)` is the pitch, for spacing in whole dots.
+
+`grid` chooses how the page scrolls. With `grid="page"`, the default, the dots
+are fixed to the document and move with it, like print on paper. With
+`grid="window"` the dots are fixed to the window, as the pixels of a display
+are, and never move: the page scrolls through them, each dot growing and
+shrinking as the content passes, and settles onto whole dots when the
+scrolling stops. In JSON it is `"theme": { "grid": "window" }`.
 
 The elements are live: change an attribute or the text inside one and the page
 redraws. To make a component of your own, extend `DotPart` and give it

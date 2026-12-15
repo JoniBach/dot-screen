@@ -868,6 +868,34 @@ await test('dot-ui: components share one grid fixed to the page', async (page) =
     const scrolled = where();
     out.scroll = { same: scrolled.count === top.count, drift: Math.abs(scrolled.dy - top.dy) + Math.abs(scrolled.dx - top.dx) };
 
+    // grid="window": the dots stay put, and the page slides through them
+    scrollTo(0, 0);
+    root.setAttribute('grid', 'window');
+    await frames();
+    const sizes = () => {
+      const box = $('t').getBoundingClientRect();
+      const doc = new DOMParser().parseFromString(root.screen.toSVG(), 'image/svg+xml');
+      const mine = [...doc.querySelectorAll('circle')]
+        .map((c) => [Number(c.getAttribute('cx')), Number(c.getAttribute('cy')), Number(c.getAttribute('r'))])
+        .filter(([x, y]) => x > box.left - 4 && x < box.right + 4 && y > box.top - 4 && y < box.bottom + 4);
+      return {
+        full: mine.filter((d) => d[2] > 1.75).length,
+        part: mine.filter((d) => d[2] <= 1.75).length,
+        onGrid: mine.every((d) => Math.abs((d[0] % 4) - 2) < 0.01 && Math.abs((d[1] % 4) - 2) < 0.01),
+      };
+    };
+    const rest = sizes();
+    scrollTo(0, 6); // a cell and a half
+    await frames(2);
+    const transform = getComputedStyle(canvas).transform;
+    const passing = sizes();
+    await new Promise((done) => setTimeout(done, 500));
+    const settled = sizes();
+    out.window = { rest, passing, settled, transform };
+    root.removeAttribute('grid');
+    scrollTo(0, 0);
+    await frames();
+
     // changing the words and the theme
     $('t').textContent = 'II';
     root.setAttribute('theme', 'paper');
@@ -892,6 +920,12 @@ await test('dot-ui: components share one grid fixed to the page', async (page) =
   assert.deepEqual(out.button, { clicks: 1, fills: true });
   assert.equal(out.scroll.same, true);
   assert.ok(out.scroll.drift < 4.1, `dots stay within a cell of the text when scrolled: ${out.scroll.drift}`);
+  assert.equal(out.window.transform, 'none', 'the canvas does not move');
+  assert.deepEqual(out.window.rest, { full: 11, part: 0, onGrid: true });
+  // half way between rows the serifs of the I are shared by two rows of smaller dots
+  const { full, part, onGrid } = out.window.passing;
+  assert.ok(part >= 6 && full + part > 11 && onGrid, `part dots while passing: ${JSON.stringify(out.window.passing)}`);
+  assert.deepEqual(out.window.settled, { full: 11, part: 0, onGrid: true }, 'it settles onto whole dots');
   assert.deepEqual(out.changed, [22, true, 'rgb(244, 239, 230)']);
   assert.deepEqual(out.pitch, [72, 8]);
 });

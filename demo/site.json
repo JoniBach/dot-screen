@@ -37,6 +37,10 @@
           }
         ]
       },
+      { "type": "heading", "level": 3, "text": "Two ways to scroll" },
+      { "type": "text", "text": "The dots can be fixed to the page, like print on paper, or fixed to the window, like the pixels of a display. Switch, then scroll.", "id": "grid-note" },
+      { "type": "button", "text": "Fix dots to the window", "action": "grid", "id": "grid" },
+      { "type": "rule", "dashed": true },
       { "type": "button", "text": "See the blocks", "to": "blocks" },
       { "type": "button", "text": "The code", "href": "https://github.com/JoniBach/dot-screen", "newTab": true }
     ],

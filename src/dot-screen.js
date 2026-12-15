@@ -275,17 +275,7 @@ export function dotScreen(canvas, options = {}) {
         let v = -1; // brightness of this dot, or -1 for nothing here
         let from = null; // the pixels this dot is taken from
 
-        // An overlay's solid pixels replace the picture, untouched by the
-        // tone options and by invert: white is a full dot, black is no dot.
-        for (let n = top; n >= 0; n--) {
-          const layer = layers[n];
-          if (layer[i + 3] >= 128) {
-            v = ((layer[i] * 54 + layer[i + 1] * 183 + layer[i + 2] * 19) >> 8) / 255;
-            from = layer;
-            break;
-          }
-        }
-        if (v < 0 && pixels) {
+        if (pixels) {
           const a = pixels[i + 3];
           if (a !== 0) {
             // Rec. 709 luma in integers; the weights add up to 256.
@@ -294,7 +284,23 @@ export function dotScreen(canvas, options = {}) {
             from = pixels;
           }
         }
-
+        // Each overlay is laid over that, untouched by the tone options and
+        // by invert: white is a full dot, black is no dot, and a part-clear
+        // pixel is mixed with what is under it.
+        for (let n = 0; n <= top; n++) {
+          const layer = layers[n];
+          const a = layer[i + 3];
+          if (a === 0) continue;
+          const level = ((layer[i] * 54 + layer[i + 1] * 183 + layer[i + 2] * 19) >> 8) / 255;
+          if (a === 255) {
+            v = level;
+            from = layer;
+          } else {
+            const share = a / 255;
+            v = share * level + (1 - share) * (v < 0 ? 0 : v);
+            if (share >= 0.5 || !from) from = layer;
+          }
+        }
         if (custom) {
           if (v >= 0) {
             const out = custom(v, col, row);

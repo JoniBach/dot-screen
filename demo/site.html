@@ -34,9 +34,16 @@
       // Behaviour stays in script: the "Count" button only names an action.
       let count = 0;
       site.element.addEventListener('dot-action', (event) => {
-        if (event.detail.name !== 'count') return;
-        count += 1;
-        site.element.querySelector('#count').textContent = `Count: ${count}`;
+        if (event.detail.name === 'count') {
+          count += 1;
+          site.element.querySelector('#count').textContent = `Count: ${count}`;
+        }
+        if (event.detail.name === 'grid') {
+          // Dots fixed to the window, or to the page: one attribute.
+          const fixed = site.element.getAttribute('grid') !== 'window';
+          site.element.setAttribute('grid', fixed ? 'window' : 'page');
+          event.detail.element.textContent = fixed ? 'Fix dots to the page' : 'Fix dots to the window';
+        }
       });
     </script>
   </body>

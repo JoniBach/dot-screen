@@ -22,7 +22,7 @@ export interface DotArea {
 }
 
 /**
- * <dot-page>. Attributes: theme, pitch, pitch-narrow, color, paper, mode,
+ * <dot-page>. Attributes: theme, pitch, pitch-narrow, grid, color, paper, mode,
  * color-mode, dot-size, min-size, invert.
  */
 export class DotPage extends HTMLElement {

@@ -48,7 +48,12 @@ const number = (value, fallback) => {
  * <dot-page>: the root. It owns the dot screen and the theme.
  * Attributes: theme (led, paper, amber, terminal), pitch, pitch-narrow (the
  * pitch on windows under 600 pixels wide), color, paper, mode, color-mode,
- * dot-size, min-size, invert.
+ * dot-size, min-size, invert, grid.
+ *
+ * grid="page" (the default) fixes the dots to the document, so they scroll
+ * with it like print on paper. grid="window" fixes them to the window, as the
+ * pixels of a display are: the page then scrolls through the dots, which grow
+ * and shrink as it passes, and settles onto them when it stops.
  */
 export class DotPage extends HTMLElementBase {
   static observedAttributes = [
@@ -62,9 +67,11 @@ export class DotPage extends HTMLElementBase {
     'dot-size',
     'min-size',
     'invert',
+    'grid',
   ];
 
   #parts = new Set();
+  #scrolledAt = -Infinity;
   #ordered = null;
   #canvas = null;
   #screen = null;
@@ -76,6 +83,7 @@ export class DotPage extends HTMLElementBase {
   #onChange = () => {
     // Crossing the narrow width changes the pitch, and so every layout.
     if (this.pitch !== this.#pitchDrawn) this.attributeChangedCallback();
+    this.#scrolledAt = performance.now();
     this.invalidate();
   };
 
@@ -215,10 +223,26 @@ export class DotPage extends HTMLElementBase {
       }
     }
 
-    // The grid is fixed to the document: find the cell at the window's corner.
-    const firstCol = Math.floor(scrollX / pitch);
-    const firstRow = Math.floor(scrollY / pitch);
-    this.#canvas.style.transform = `translate(${firstCol * pitch - scrollX}px,${firstRow * pitch - scrollY}px)`;
+    // Where the window's corner is on the document, in cells.
+    let firstCol = Math.floor(scrollX / pitch);
+    let firstRow = Math.floor(scrollY / pitch);
+    let settling = false;
+    if (this.getAttribute('grid') === 'window') {
+      // The dots stay put and the page slides through them by parts of a
+      // cell. Once scrolling stops, ease it onto the nearest whole cell so
+      // that everything at rest is sharp.
+      const idle = now - this.#scrolledAt;
+      const ease = Math.min(1, Math.max(0, (idle - 120) / 200));
+      const settle = ease * ease * (3 - 2 * ease);
+      const at = (scroll) => scroll / pitch + (Math.round(scroll / pitch) - scroll / pitch) * settle;
+      firstCol = at(scrollX);
+      firstRow = at(scrollY);
+      settling = ease < 1;
+      this.#canvas.style.transform = 'none';
+    } else {
+      // The dots are fixed to the document: slide the canvas with the page.
+      this.#canvas.style.transform = `translate(${firstCol * pitch - scrollX}px,${firstRow * pitch - scrollY}px)`;
+    }
 
     const base = this.#base.getContext('2d');
     const over = this.#over.getContext('2d');
@@ -250,7 +274,7 @@ export class DotPage extends HTMLElementBase {
       if (part.animated) moving = true;
     }
     screen.render(now);
-    if (moving) this.invalidate();
+    if (moving || settling) this.invalidate();
   }
 }
 

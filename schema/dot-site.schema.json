@@ -73,6 +73,13 @@
         "width": {
           "type": "number",
           "description": "Widest the content goes, in CSS pixels. Default 960."
+        },
+        "grid": {
+          "enum": [
+            "page",
+            "window"
+          ],
+          "description": "page: the dots scroll with the page. window: the dots stay put and the page scrolls through them."
         }
       }
     },

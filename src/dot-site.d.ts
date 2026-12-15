@@ -5,6 +5,11 @@ export interface SiteTheme {
   pitch?: number;
   /** The pitch on windows under 600 pixels wide. */
   pitchNarrow?: number;
+  /**
+   * 'page': the dots are fixed to the page and scroll with it (default).
+   * 'window': the dots are fixed to the window and the page scrolls through them.
+   */
+  grid?: 'page' | 'window';
   color?: string;
   paper?: string;
   invert?: boolean;
