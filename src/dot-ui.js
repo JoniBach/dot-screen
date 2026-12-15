@@ -124,7 +124,7 @@ export class DotPage extends HTMLElementBase {
     super();
     this.attachShadow({ mode: 'open' }).innerHTML =
       '<style>' +
-      ':host{display:block;position:relative;box-sizing:border-box;min-height:100vh;' +
+      ':host{display:block;position:relative;box-sizing:border-box;min-height:100vh;overflow-x:clip;' +
       'padding:calc(var(--dot)*8);background:var(--dot-paper);color:var(--dot-color)}' +
       ':host([hidden]){display:none}' +
       '.content{max-width:var(--dot-width,960px);margin:0 auto}[hidden]{display:none!important}' +
@@ -213,6 +213,11 @@ export class DotPage extends HTMLElementBase {
       minSize: number(this.getAttribute('min-size'), 0),
       transition: Math.max(0, number(this.getAttribute('transition'), 0)),
     };
+  }
+
+  /** The element that holds the page's content, whose width is the room there is. */
+  get content() {
+    return this.shadowRoot.querySelector('.content');
   }
 
   /** The dotScreen() object that draws the page. */
@@ -1231,6 +1236,7 @@ export class DotButton extends DotPart {
   #label = textSource({ padding: 0, follow: false, backdrop: 'none' });
   #control = null;
   #watch = null;
+  #room = null;
   #hover = false;
   #focus = false;
   #pressed = false;
@@ -1265,11 +1271,18 @@ export class DotButton extends DotPart {
     super.connectedCallback();
     this.#watch = new MutationObserver(() => this.refresh());
     this.#watch.observe(this, { childList: true, characterData: true, subtree: true });
+    // A long label wraps to the width of the page, so lay out when that changes.
+    const content = this.page?.content;
+    if (content) {
+      this.#room = new ResizeObserver(() => this.refresh());
+      this.#room.observe(content);
+    }
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this.#watch?.disconnect();
+    this.#room?.disconnect();
   }
 
   attributeChangedCallback(name) {
@@ -1316,17 +1329,23 @@ export class DotButton extends DotPart {
     const pitch = this.pitch;
     const scale = Math.max(1, Math.round(number(this.getAttribute('scale'), 1)));
     const text = tidy(this.textContent).replace(/\n+/g, ' ');
-    const length = printable(text).length;
-    const textCols = Math.max(0, length * GLYPH_ADVANCE * scale - scale);
-    const textRows = LINE_HEIGHT * scale;
+    const shown = printable(text);
     const padX = 4 * scale;
     const padY = 3 * scale;
     // An icon sits before the words, or alone if there are none.
     const icon = icons[this.getAttribute('icon')] ? ICON * scale : 0;
-    const gap = icon && textCols ? 3 * scale : 0;
+    const gap = icon && shown.length ? 3 * scale : 0;
+    // A label too long for the page is broken into lines, so that a button
+    // is never wider than the page it is on.
+    const room = Math.floor((this.page?.content?.clientWidth || Infinity) / pitch) - (icon + gap + padX * 2 + 2);
+    const most = Math.max(4, Math.floor((room + scale) / (GLYPH_ADVANCE * scale)));
+    const lines = shown.length > most ? wrapLines(shown, most) : [[0, shown.length]];
+    const length = Math.max(...lines.map(([start, end]) => end - start));
+    const textCols = Math.max(0, length * GLYPH_ADVANCE * scale - scale);
+    const textRows = ((lines.length - 1) * LINE_ADVANCE + LINE_HEIGHT) * scale;
     this.#box = {
       cols: icon + gap + textCols + padX * 2 + 2,
-      rows: 7 * scale + padY * 2 + 2,
+      rows: textRows - 2 * scale + padY * 2 + 2,
       textCols,
       textRows,
       padX: padX + icon + gap,
@@ -1336,7 +1355,7 @@ export class DotButton extends DotPart {
     const spoken = this.getAttribute('label');
     if (spoken) this.#control?.setAttribute('aria-label', spoken);
     else this.#control?.removeAttribute('aria-label');
-    this.#label.set({ text, scale, wrap: false });
+    this.#label.set({ text, scale, wrap: lines.length > 1 });
     this.style.width = `${this.#box.cols * pitch}px`;
     this.style.height = `${this.#box.rows * pitch}px`;
   }
