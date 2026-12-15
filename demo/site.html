@@ -39,6 +39,14 @@
           count += 1;
           site.element.querySelector('#count').textContent = `Count: ${count}`;
         }
+        if (event.detail.name === 'transition') {
+          // How long each dot takes to change: off, soft, or a long smear.
+          const steps = [0, 150, 500];
+          const now = Number(site.element.getAttribute('transition')) || 0;
+          const next = steps[(steps.indexOf(now) + 1) % steps.length];
+          site.element.setAttribute('transition', next);
+          event.detail.element.textContent = next ? `Dots take ${next} ms` : 'Slow the dots';
+        }
         if (event.detail.name === 'grid') {
           // Dots fixed to the window, or to the page: one attribute.
           const fixed = site.element.getAttribute('grid') !== 'window';

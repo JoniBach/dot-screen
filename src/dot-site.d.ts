@@ -10,6 +10,8 @@ export interface SiteTheme {
    * 'window': the dots are fixed to the window and the page scrolls through them.
    */
   grid?: 'page' | 'window';
+  /** Milliseconds a dot takes to change. Default 0. */
+  transition?: number;
   color?: string;
   paper?: string;
   invert?: boolean;

@@ -304,7 +304,7 @@ export function dotSite(target, json, options = {}) {
 
     const theme = next.theme ?? {};
     if (typeof theme !== 'object') throw new SiteError('theme', 'must be an object');
-    for (const name of ['theme', 'pitch', 'pitch-narrow', 'grid', 'color', 'paper', 'mode', 'color-mode', 'dot-size', 'min-size', 'invert']) {
+    for (const name of ['theme', 'pitch', 'pitch-narrow', 'grid', 'transition', 'color', 'paper', 'mode', 'color-mode', 'dot-size', 'min-size', 'invert']) {
       root.removeAttribute(name);
     }
     settings(root, { ...theme, theme: theme.preset }, [
@@ -312,6 +312,7 @@ export function dotSite(target, json, options = {}) {
       'pitch',
       'pitchNarrow',
       'grid',
+      'transition',
       'color',
       'paper',
       'mode',

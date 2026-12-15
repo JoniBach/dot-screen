@@ -21,6 +21,7 @@ const DEFAULTS = {
   maxSize: 1, // largest dot, as a fraction of dotSize
   minOpacity: 0, // faintest dot in the 'opacity' mode; above 0, every dot shows
   maxOpacity: 1, // strongest dot
+  transition: 0, // milliseconds a dot takes to reach a new size or opacity
   layout: 'square', // 'square' | 'hex'
   color: '#ffffff', // dot colour
   colorMode: 'mono', // 'mono': every dot is `color` | 'picture': from the picture
@@ -78,6 +79,12 @@ export function dotScreen(canvas, options = {}) {
   let overlayPixels = []; // last sampled frame of each overlay
   let cells = new Uint8Array(2); // size and opacity per dot, 0 to 255
   let tints = null; // red, green, blue per dot, in the 'picture' colour mode
+  let shown = null; // what is drawn: `cells`, or the eased version of it
+  let eased = null; // with a transition: where each dot has got to
+  let easedBytes = null;
+  let easedAt = 0;
+  let settling = false; // some dots are still on their way
+  let settleRequest = 0;
   let dotColour = [255, 255, 255]; // the color option as numbers
   const tone = new Float32Array(256);
   let raf = 0;
@@ -367,13 +374,67 @@ export function dotScreen(canvas, options = {}) {
     if (destroyed) return;
     sample(now);
     shade();
+    shown = ease(now);
     renderer.draw(frame());
+    // Dots still on their way need more frames, even for a still picture.
+    if (settling && !running && !settleRequest) {
+      settleRequest = requestAnimationFrame((time) => {
+        settleRequest = 0;
+        render(time);
+      });
+    }
+  }
+
+  /**
+   * With a transition, move each dot part of the way from what it shows to
+   * what it should show. Returns the sizes and opacities to draw.
+   */
+  function ease(now) {
+    const time = Math.max(0, Number(opts.transition) || 0);
+    if (!time) {
+      eased = null;
+      settling = false;
+      return cells;
+    }
+    if (!eased || eased.length !== cells.length) {
+      eased = Float32Array.from(cells); // a new grid starts where it should be
+      easedBytes = new Uint8Array(cells.length);
+      easedAt = now;
+    }
+    let passed = now - easedAt;
+    if (passed < 0) passed = 16; // the clock was set back: carry on
+    easedAt = now;
+    // The dot is 95% of the way there after `time` milliseconds.
+    const step = 1 - Math.exp((-3 * passed) / time);
+    let moving = false;
+    for (let k = 0; k < cells.length; k += 2) {
+      const size = cells[k];
+      const was = eased[k];
+      let at = was + (size - was) * step;
+      if (Math.abs(size - at) < 1) at = size;
+      else moving = true;
+      eased[k] = at;
+
+      // A dot that is off has no opacity of its own: it grows from nothing at
+      // the opacity it is going to, and shrinks away at the one it had.
+      const alpha = cells[k + 1];
+      if (size !== 0) {
+        let fade = was < 1 ? alpha : eased[k + 1] + (alpha - eased[k + 1]) * step;
+        if (Math.abs(alpha - fade) < 1) fade = alpha;
+        else moving = true;
+        eased[k + 1] = fade;
+      }
+      easedBytes[k] = at + 0.5;
+      easedBytes[k + 1] = easedBytes[k] ? eased[k + 1] + 0.5 : 0;
+    }
+    settling = moving;
+    return easedBytes;
   }
 
   /** Everything a renderer needs to draw the dots as they are now. */
   function frame() {
     return {
-      cells,
+      cells: shown && shown.length === cells.length ? shown : cells,
       tints: opts.colorMode === 'picture' ? tints : null,
       width,
       height,
@@ -495,6 +556,7 @@ export function dotScreen(canvas, options = {}) {
 
   function destroy() {
     stop();
+    cancelAnimationFrame(settleRequest);
     destroyed = true;
     observer?.disconnect();
     if (pendingLoad) {
@@ -520,6 +582,10 @@ export function dotScreen(canvas, options = {}) {
     },
     get running() {
       return running;
+    },
+    /** With a transition: true while dots are still on their way. */
+    get settling() {
+      return settling;
     },
     get grid() {
       return { cols, rows, dots: cols * rows };

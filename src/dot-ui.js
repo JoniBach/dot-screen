@@ -48,7 +48,8 @@ const number = (value, fallback) => {
  * <dot-page>: the root. It owns the dot screen and the theme.
  * Attributes: theme (led, paper, amber, terminal), pitch, pitch-narrow (the
  * pitch on windows under 600 pixels wide), color, paper, mode, color-mode,
- * dot-size, min-size, invert, grid.
+ * dot-size, min-size, invert, grid, transition (milliseconds a dot takes to
+ * change, which smears movement and softens scrolling).
  *
  * grid="page" (the default) fixes the dots to the document, so they scroll
  * with it like print on paper. grid="window" fixes them to the window, as the
@@ -68,6 +69,7 @@ export class DotPage extends HTMLElementBase {
     'min-size',
     'invert',
     'grid',
+    'transition',
   ];
 
   #parts = new Set();
@@ -156,6 +158,7 @@ export class DotPage extends HTMLElementBase {
       colorMode: this.getAttribute('color-mode') || 'mono',
       dotSize: number(this.getAttribute('dot-size'), 0.9),
       minSize: number(this.getAttribute('min-size'), 0),
+      transition: Math.max(0, number(this.getAttribute('transition'), 0)),
     };
   }
 
@@ -194,8 +197,8 @@ export class DotPage extends HTMLElementBase {
   }
 
   #screenOptions() {
-    const { color, invert, mode, colorMode, dotSize, minSize } = this.theme;
-    return { cell: this.pitch, color, invert, mode, colorMode, dotSize, minSize };
+    const { color, invert, mode, colorMode, dotSize, minSize, transition } = this.theme;
+    return { cell: this.pitch, color, invert, mode, colorMode, dotSize, minSize, transition };
   }
 
   #draw(now) {

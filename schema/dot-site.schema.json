@@ -80,6 +80,11 @@
             "window"
           ],
           "description": "page: the dots scroll with the page. window: the dots stay put and the page scrolls through them."
+        },
+        "transition": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Milliseconds a dot takes to reach a new size, which smears movement and softens scrolling. Default 0."
         }
       }
     },

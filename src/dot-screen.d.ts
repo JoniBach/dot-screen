@@ -45,6 +45,11 @@ export interface DotScreenOptions {
   minOpacity?: number;
   /** Strongest dot. Default 1. */
   maxOpacity?: number;
+  /**
+   * Milliseconds a dot takes to reach a new size or opacity, which smears
+   * movement like the slow glow of an old display. Default 0: at once.
+   */
+  transition?: number;
   layout?: 'square' | 'hex';
   color?: string;
   /**
@@ -80,6 +85,8 @@ export interface DotScreen {
   toSVG(): string;
   readonly options: Required<DotScreenOptions>;
   readonly running: boolean;
+  /** With a transition: true while dots are still on their way. */
+  readonly settling: boolean;
   readonly renderer: 'webgl' | '2d' | 'svg';
   readonly grid: { cols: number; rows: number; dots: number };
   render(now?: number): void;

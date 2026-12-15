@@ -290,6 +290,60 @@ await test('min and max: size and opacity ranges', async (page) => {
   assert.deepEqual(out.empty[1], [255, 0, 0]);
 });
 
+await test('transition: dots ease to their new size', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const source = solid(0);
+    const paint = (grey) => {
+      const g = source.getContext('2d');
+      g.fillStyle = `rgb(${grey},${grey},${grey})`;
+      g.fillRect(0, 0, 20, 20);
+    };
+    const s = make({ source, cell: 20, transition: 300 }, 200, 100);
+    const diameter = () => {
+      const { data } = snap(s).getImageData(0, 10, 20, 1);
+      let lit = 0;
+      for (let i = 0; i < data.length; i += 4) lit += data[i] / 255;
+      return lit;
+    };
+    const out = {};
+    s.render(1000);
+    out.start = [diameter(), s.settling];
+    paint(255); // the picture turns white at once
+    s.render(1000);
+    out.sameMoment = diameter();
+    s.render(1100);
+    out.third = [diameter(), s.settling]; // a third of the time: 63% of the way
+    s.render(1300);
+    out.end = diameter();
+    s.render(3000);
+    out.done = [diameter(), s.settling];
+
+    // opacity mode eases the opacity; a still screen finishes by itself
+    s.set({ mode: 'opacity', transition: 100 });
+    s.render(4000);
+    paint(0);
+    s.render(4000);
+    const before = red(s, 10, 10);
+    s.render(performance.now()); // back on the real clock
+    await new Promise((done) => setTimeout(done, 700));
+    out.byItself = [before, red(s, 10, 10), s.settling, s.running];
+
+    s.set({ transition: 0, mode: 'size' });
+    paint(255);
+    s.render();
+    out.off = [Math.round(diameter()), s.settling];
+    return out;
+  });
+  assert.deepEqual(out.start, [0, false]);
+  assert.equal(out.sameMoment, 0, 'no time has passed, so nothing has moved');
+  assert.ok(out.third[0] > 9 && out.third[0] < 13.5 && out.third[1] === true, `a third of the way in: ${out.third}`);
+  assert.ok(out.end > 16 && out.end < 18, `at the transition time it is 95% there: ${out.end}`);
+  assert.ok(Math.abs(out.done[0] - 18) < 0.6 && out.done[1] === false, `done: ${out.done}`);
+  assert.deepEqual(out.byItself, [255, 0, false, false], 'a still screen keeps drawing until the dots arrive');
+  assert.deepEqual(out.off, [18, false]);
+});
+
 await test('custom mode, hex layout, set() and transparent background', async (page) => {
   await blank(page);
   const out = await page.evaluate(() => {

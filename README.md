@@ -248,6 +248,7 @@ attribute, because the browser will not let a page read their pixels otherwise.
 | `maxSize` | `1` | largest dot, as a fraction of `dotSize` |
 | `minOpacity` | `0` | faintest dot in the `'opacity'` mode |
 | `maxOpacity` | `1` | strongest dot |
+| `transition` | `0` | milliseconds a dot takes to reach a new size or opacity (see Transition) |
 | `layout` | `'square'` | `'square'` or `'hex'` (every other row shifted half a cell) |
 | `color` | `'#ffffff'` | dot colour, any CSS colour |
 | `colorMode` | `'mono'` | `'mono'`: every dot is `color`; `'picture'`: each dot takes the picture's colour (see Colour) |
@@ -310,6 +311,22 @@ margins of `fit: 'contain'`, show the smallest dot too, so the grid stays even.
 A function given as the `mode` returns its own sizes and is not limited. With
 the HTML element they are `min-size`, `max-size`, `min-opacity` and
 `max-opacity`.
+
+### Transition
+
+By default a dot changes at once. With `transition` each dot takes that many
+milliseconds to reach its new size or opacity, easing towards it, so movement
+leaves a soft trail, like the slow glow of an old display:
+
+```js
+dotScreen(canvas, { source: video, transition: 150 });
+```
+
+Around 100 to 200 softens video and scrolling; 500 and more is a long smear. A
+still picture keeps drawing until its dots have arrived, and `screen.settling`
+is true while they are on their way. With the HTML elements it is
+`transition="150"`, on `<dot-screen>` and on `<dot-page>`, where it softens
+scrolling, most of all with `grid="window"`.
 
 ### Colour
 
@@ -381,7 +398,7 @@ with it.
 
 | Element | Attributes | Is |
 |---|---|---|
-| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `grid`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
+| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `grid`, `transition`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
 | `<dot-heading>` | `level`, and those of `<dot-text>` | a heading; levels 1 to 3 are set larger |
 | `<dot-text>` | `scale`, `align`, `speed`, `cursor`, `backdrop`, `margin` | a block of text; a blank line starts a paragraph |
 | `<dot-image>` | `src`, `alt`, `ratio`, `fit` | a picture, or a video if `src` is one |
@@ -400,7 +417,9 @@ are fixed to the document and move with it, like print on paper. With
 `grid="window"` the dots are fixed to the window, as the pixels of a display
 are, and never move: the page scrolls through them, each dot growing and
 shrinking as the content passes, and settles onto whole dots when the
-scrolling stops. In JSON it is `"theme": { "grid": "window" }`.
+scrolling stops. In JSON it is `"theme": { "grid": "window" }`. Add
+`transition="150"` and the dots take that long to change, which turns the
+scroll into a soft blur of growing and shrinking dots.
 
 The elements are live: change an attribute or the text inside one and the page
 redraws. To make a component of your own, extend `DotPart` and give it

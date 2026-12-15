@@ -31,6 +31,7 @@ const ATTRIBUTES = {
   'max-size': ['maxSize', 'number'],
   'min-opacity': ['minOpacity', 'number'],
   'max-opacity': ['maxOpacity', 'number'],
+  transition: ['transition', 'number'],
   brightness: ['brightness', 'number'],
   contrast: ['contrast', 'number'],
   gamma: ['gamma', 'number'],

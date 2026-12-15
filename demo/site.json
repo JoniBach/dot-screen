@@ -18,6 +18,7 @@
         "cursor": true
       },
       { "type": "button", "text": "Fix dots to the window", "action": "grid", "id": "grid" },
+      { "type": "button", "text": "Slow the dots", "action": "transition", "id": "transition" },
       { "type": "text", "text": "Press it, then scroll: the dots stay still, like the pixels of a display, and the page moves through them.", "id": "grid-note" },
       { "type": "image", "src": "assets/loch.svg", "alt": "A loch at sunset, with something in the water", "ratio": "16/9" },
       {
