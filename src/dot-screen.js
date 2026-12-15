@@ -19,6 +19,7 @@ const DEFAULTS = {
   mode: 'size', // 'size' | 'opacity' | 'threshold' | 'dither' | function
   layout: 'square', // 'square' | 'hex'
   color: '#ffffff', // dot colour
+  colorMode: 'mono', // 'mono': every dot is `color` | 'picture': from the picture
   background: '#000000', // any CSS colour, or null for transparent
   invert: false, // true: dark areas of the picture get the dots
   brightness: 0, // added to the brightness, -1 to 1
@@ -72,6 +73,8 @@ export function dotScreen(canvas, options = {}) {
   let octx = null;
   let overlayPixels = []; // last sampled frame of each overlay
   let cells = new Uint8Array(2); // size and opacity per dot, 0 to 255
+  let tints = null; // red, green, blue per dot, in the 'picture' colour mode
+  let dotColour = [255, 255, 255]; // the color option as numbers
   const tone = new Float32Array(256);
   let raf = 0;
   let running = false;
@@ -97,6 +100,9 @@ export function dotScreen(canvas, options = {}) {
       if (gamma !== 1) v = Math.pow(v, gamma);
       tone[i] = invert ? 1 - v : v;
     }
+    dotColour = parseColour(opts.color || '#fff')
+      .slice(0, 3)
+      .map((channel) => Math.round(channel * 255));
   }
 
   /** Size the bitmap and the grid. Returns true when anything changed. */
@@ -251,6 +257,10 @@ export function dotScreen(canvas, options = {}) {
     const custom = typeof mode === 'function' ? mode : null;
     const threshold = opts.threshold;
     const top = layers.length - 1;
+    const tinted = opts.colorMode === 'picture';
+    if (!tinted) tints = null;
+    else if (!tints || tints.length !== cols * rows * 3) tints = new Uint8Array(cols * rows * 3);
+    const ownColour = Boolean(opts.invert); // dark ink on paper keeps the picture's colour
     let i = 0;
     let k = 0;
     for (let row = 0; row < rows; row++) {
@@ -258,6 +268,7 @@ export function dotScreen(canvas, options = {}) {
         let size = 0;
         let alpha = 1;
         let v = -1; // brightness of this dot, or -1 for nothing here
+        let from = null; // the pixels this dot is taken from
 
         // An overlay's solid pixels replace the picture, untouched by the
         // tone options and by invert: white is a full dot, black is no dot.
@@ -265,6 +276,7 @@ export function dotScreen(canvas, options = {}) {
           const layer = layers[n];
           if (layer[i + 3] >= 128) {
             v = ((layer[i] * 54 + layer[i + 1] * 183 + layer[i + 2] * 19) >> 8) / 255;
+            from = layer;
             break;
           }
         }
@@ -274,6 +286,7 @@ export function dotScreen(canvas, options = {}) {
             // Rec. 709 luma in integers; the weights add up to 256.
             const luma = (pixels[i] * 54 + pixels[i + 1] * 183 + pixels[i + 2] * 19) >> 8;
             v = a === 255 ? tone[luma] : (tone[luma] * a) / 255;
+            from = pixels;
           }
         }
 
@@ -300,6 +313,30 @@ export function dotScreen(canvas, options = {}) {
         const o = alpha >= 1 ? 255 : alpha > 0 ? (alpha * 255 + 0.5) | 0 : 0;
         cells[k] = o ? s : 0;
         cells[k + 1] = s ? o : 0;
+
+        if (tinted && s && o) {
+          const t = (k >> 1) * 3;
+          let r = from[i];
+          let g = from[i + 1];
+          let b = from[i + 2];
+          const most = Math.max(r, g, b);
+          if (from !== pixels && most - Math.min(r, g, b) < 16) {
+            // White or grey in an overlay (text, for one) takes the dot colour.
+            r = dotColour[0];
+            g = dotColour[1];
+            b = dotColour[2];
+          } else if (from !== pixels || !ownColour) {
+            // The dot's size or opacity already shows the brightness, so the
+            // colour is given at full strength: a dark red is a small red dot.
+            const gain = most ? 255 / most : 0;
+            r = most ? Math.round(r * gain) : 255;
+            g = most ? Math.round(g * gain) : 255;
+            b = most ? Math.round(b * gain) : 255;
+          }
+          tints[t] = r;
+          tints[t + 1] = g;
+          tints[t + 2] = b;
+        }
       }
     }
   }
@@ -316,6 +353,7 @@ export function dotScreen(canvas, options = {}) {
   function frame() {
     return {
       cells,
+      tints: opts.colorMode === 'picture' ? tints : null,
       width,
       height,
       cols,
@@ -357,7 +395,9 @@ export function dotScreen(canvas, options = {}) {
         const cx = unit(f.originX + (col + 0.5) * f.pitch + shift);
         const alpha = f.cells[k + 1];
         const fade = alpha < 255 ? ` fill-opacity="${+(alpha / 255).toFixed(3)}"` : '';
-        parts.push(`<circle cx="${cx}" cy="${cy}" r="${r}"${fade}/>`);
+        const t = (k >> 1) * 3;
+        const fill = f.tints ? ` fill="${hex3(f.tints[t], f.tints[t + 1], f.tints[t + 2])}"` : '';
+        parts.push(`<circle cx="${cx}" cy="${cy}" r="${r}"${fill}${fade}/>`);
       }
     }
     parts.push('</g></svg>');
@@ -497,10 +537,13 @@ uniform float uHex;
 uniform float uHeight;
 uniform vec4 uColor;
 uniform vec4 uBackground;
+uniform sampler2D uTints;
+uniform float uTinted;
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uHeight - gl_FragCoord.y) - uOrigin;
   float row0 = floor(p.y / uPitch.y);
   float cover = 0.0;
+  vec3 ink = uColor.rgb;
   for (int j = -REACH; j <= REACH; j++) {
     float row = row0 + float(j);
     float shift = uHex * mod(row, 2.0) * 0.5 * uPitch.x;
@@ -508,16 +551,21 @@ void main() {
     for (int i = -REACH; i <= REACH; i++) {
       float col = col0 + float(i);
       if (col < 0.0 || row < 0.0 || col >= uGrid.x || row >= uGrid.y) continue;
-      vec4 cell = texture2D(uCells, (vec2(col, row) + 0.5) / uGrid);
+      vec2 at = (vec2(col, row) + 0.5) / uGrid;
+      vec4 cell = texture2D(uCells, at);
       float r = cell.r * uRadius;
       vec2 centre = vec2((col + 0.5) * uPitch.x + shift, (row + 0.5) * uPitch.y);
       float c = clamp(r - distance(p, centre) + 0.5, 0.0, 1.0);
       c *= min(1.0, 4.0 * r * r); // dots under a pixel wide fade, not vanish
-      cover = max(cover, c * cell.a);
+      c *= cell.a;
+      if (c > cover) {
+        cover = c;
+        if (uTinted > 0.5) ink = texture2D(uTints, at).rgb;
+      }
     }
   }
   float a = cover * uColor.a;
-  gl_FragColor = vec4(uColor.rgb * a, a) + uBackground * (1.0 - a);
+  gl_FragColor = vec4(ink * a, a) + uBackground * (1.0 - a);
 }`;
 
 function glRenderer(canvas, preserve) {
@@ -538,9 +586,12 @@ function glRenderer(canvas, preserve) {
 
   let programs = {};
   let texture = null;
+  let tintTexture = null;
   let buffer = null;
   let texCols = 0;
   let texRows = 0;
+  let tintCols = 0;
+  let tintRows = 0;
   let restored = null;
   const colours = new Map();
 
@@ -575,6 +626,8 @@ function glRenderer(canvas, preserve) {
       'Height',
       'Color',
       'Background',
+      'Tints',
+      'Tinted',
     ]) {
       uniforms[name] = gl.getUniformLocation(id, `u${name}`);
     }
@@ -583,20 +636,36 @@ function glRenderer(canvas, preserve) {
 
   function init() {
     programs = {};
-    texCols = texRows = 0;
+    texCols = texRows = tintCols = tintRows = 0;
     buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     // one triangle that covers the whole canvas
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    const makeTexture = () => {
+      const made = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, made);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return made;
+    };
+    tintTexture = makeTexture(); // one colour per dot, for the 'picture' mode
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGB,
+      1,
+      1,
+      0,
+      gl.RGB,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([255, 255, 255]),
+    );
+    texture = makeTexture();
     gl.disable(gl.BLEND);
   }
 
@@ -642,9 +711,23 @@ function glRenderer(canvas, preserve) {
       } else {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, texCols, texRows, format, bytes, frame.cells);
       }
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, tintTexture);
+      if (frame.tints) {
+        if (tintCols !== frame.cols || tintRows !== frame.rows) {
+          tintCols = frame.cols;
+          tintRows = frame.rows;
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, tintCols, tintRows, 0, gl.RGB, bytes, frame.tints);
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, tintCols, tintRows, gl.RGB, bytes, frame.tints);
+        }
+      }
+      gl.activeTexture(gl.TEXTURE0);
       const dot = colour(frame.color);
       const back = colour(frame.background);
       gl.uniform1i(uniforms.Cells, 0);
+      gl.uniform1i(uniforms.Tints, 1);
+      gl.uniform1f(uniforms.Tinted, frame.tints ? 1 : 0);
       gl.uniform2f(uniforms.Grid, frame.cols, frame.rows);
       gl.uniform2f(uniforms.Origin, frame.originX, frame.originY);
       gl.uniform2f(uniforms.Pitch, frame.pitch, frame.rowPitch);
@@ -666,6 +749,7 @@ function glRenderer(canvas, preserve) {
       canvas.removeEventListener('webglcontextrestored', onRestored);
       for (const { id } of Object.values(programs)) gl.deleteProgram(id);
       gl.deleteTexture(texture);
+      gl.deleteTexture(tintTexture);
       gl.deleteBuffer(buffer);
     },
   };
@@ -707,6 +791,25 @@ function canvasRenderer(canvas) {
       if (key !== spriteKey) {
         buildSprites(frame.radius, frame.color);
         spriteKey = key;
+      }
+      if (frame.tints) {
+        // One colour per dot: draw each circle on its own.
+        const { tints, radius } = frame;
+        for (let row = 0, k = 0; row < rows; row++) {
+          const cy = originY + (row + 0.5) * rowPitch;
+          const shift = hex && row & 1 ? pitch / 2 : 0;
+          for (let col = 0; col < cols; col++, k += 2) {
+            if (cells[k] === 0) continue;
+            const t = (k >> 1) * 3;
+            ctx.globalAlpha = cells[k + 1] / 255;
+            ctx.fillStyle = hex3(tints[t], tints[t + 1], tints[t + 2]);
+            ctx.beginPath();
+            ctx.arc(originX + (col + 0.5) * pitch + shift, cy, (cells[k] / 255) * radius, 0, 7);
+            ctx.fill();
+          }
+        }
+        ctx.globalAlpha = 1;
+        return;
       }
       const half = tile / 2;
       let alphaNow = 255;
@@ -751,6 +854,7 @@ function svgRenderer(svg) {
   let dots = [];
   let sizes = new Uint8Array(0); // what each circle shows now
   let alphas = new Uint8Array(0);
+  let fills = new Int32Array(0); // each circle's own colour, or -1 for none
   let gridKey = '';
   let radiusNow = -1;
   const shown = {};
@@ -793,7 +897,9 @@ function svgRenderer(svg) {
         group.replaceChildren(fresh);
         sizes = new Uint8Array(count);
         alphas = new Uint8Array(count).fill(255);
+        fills = new Int32Array(count).fill(-1);
       }
+      const { tints } = frame;
 
       for (let n = 0, k = 0; n < count; n++, k += 2) {
         const size = cells[k];
@@ -806,6 +912,13 @@ function svgRenderer(svg) {
           alphas[n] = alpha;
           if (alpha === 255) dots[n].removeAttribute('fill-opacity');
           else dots[n].setAttribute('fill-opacity', Math.round((alpha / 255) * 1000) / 1000);
+        }
+        const t = n * 3;
+        const fill = tints && size ? (tints[t] << 16) | (tints[t + 1] << 8) | tints[t + 2] : -1;
+        if ((size || !tints) && fill !== fills[n]) {
+          fills[n] = fill;
+          if (fill < 0) dots[n].removeAttribute('fill');
+          else dots[n].setAttribute('fill', hex3(fill >> 16, (fill >> 8) & 255, fill & 255));
         }
       }
     },
@@ -973,6 +1086,11 @@ function parseColour(css) {
   const [r, green, b, a] = g.getImageData(0, 0, 1, 1).data;
   if (a === 0) return [0, 0, 0, 0];
   return [r / 255, green / 255, b / 255, a / 255];
+}
+
+/** Three 0 to 255 numbers as a #rrggbb colour. */
+function hex3(r, g, b) {
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
 
 function escapeAttribute(text) {

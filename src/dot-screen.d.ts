@@ -39,6 +39,11 @@ export interface DotScreenOptions {
   mode?: DotMode;
   layout?: 'square' | 'hex';
   color?: string;
+  /**
+   * 'mono': every dot is `color`. 'picture': each dot takes the colour of the
+   * picture at its place. Default 'mono'.
+   */
+  colorMode?: 'mono' | 'picture';
   /** Any CSS colour, or null for a transparent canvas. */
   background?: string | null;
   invert?: boolean;

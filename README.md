@@ -3,7 +3,7 @@
 dot-screen draws a picture, a video, any animation or text as a grid of tiny
 single-colour circles, on a canvas or as SVG. The picture is reduced to brightness, and
 each circle shows the brightness at its place by its size, its opacity, or by
-being on or off.
+being on or off. The dots are one colour, or can take the picture's colours.
 
 It is one plain JavaScript module with no dependencies. It needs only a
 `<canvas>` or `<svg>` element, so it works in a bare HTML page and inside
@@ -240,6 +240,7 @@ attribute, because the browser will not let a page read their pixels otherwise.
 | `mode` | `'size'` | how brightness is shown (see below) |
 | `layout` | `'square'` | `'square'` or `'hex'` (every other row shifted half a cell) |
 | `color` | `'#ffffff'` | dot colour, any CSS colour |
+| `colorMode` | `'mono'` | `'mono'`: every dot is `color`; `'picture'`: each dot takes the picture's colour (see Colour) |
 | `background` | `'#000000'` | any CSS colour, or `null` for a transparent canvas |
 | `invert` | `false` | `true` puts the dots on the dark parts of the picture |
 | `brightness` | `0` | added to the brightness, from -1 to 1 |
@@ -277,6 +278,27 @@ dotScreen(canvas, {
   mode: (v, col, row) => ({ size: v > 0.5 ? 1 : 0.4, alpha: v }),
 });
 ```
+
+### Colour
+
+With `colorMode: 'picture'` each dot takes the colour of the picture at its
+place, while the shading mode still sets its size or opacity from brightness:
+
+```js
+dotScreen(canvas, { source: video, colorMode: 'picture' });
+```
+
+- On a dark screen the colour is given at full strength, because the dot's
+  size already shows how bright the picture is: a dark red is a small dot of
+  pure red.
+- With `invert`, for dark dots on paper, each dot keeps the picture's own
+  colour.
+- White or grey in an overlay, such as text, takes the `color` option; a
+  coloured overlay keeps its colours.
+
+It works with every renderer and in `toSVG()`. With the HTML element it is
+`color-mode="picture"`. The Canvas 2D fallback draws coloured dots one at a
+time, which is slower than its single-colour drawing.
 
 ### Methods
 

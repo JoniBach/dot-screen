@@ -223,6 +223,14 @@ Type here and the words print over the picture.</textarea>
       <label>Brightness <input id="brightness" type="range" min="-0.5" max="0.5" step="0.01" value="0" /><output></output></label>
       <label>Gamma <input id="gamma" type="range" min="0.3" max="3" step="0.05" value="1" /><output></output></label>
       <label>Threshold <input id="threshold" type="range" min="0.05" max="0.95" step="0.01" value="0.5" /><output></output></label>
+      <label>
+        Colour
+        <select id="colorMode">
+          <option value="mono">One colour</option>
+          <option value="picture">From the picture</option>
+        </select>
+        <span></span>
+      </label>
       <label class="check">Invert <input id="invert" type="checkbox" /></label>
       <label class="check">Dots <input id="color" type="color" value="#ffffff" /></label>
       <label class="check">Background <input id="background" type="color" value="#000000" /></label>
@@ -259,8 +267,9 @@ Type here and the words print over the picture.</textarea>
               const y = h * (0.5 + 0.4 * Math.cos(t * (0.4 + k * 0.17) + k));
               const r = h * (0.22 + 0.1 * Math.sin(t * 0.7 + k));
               const blob = g.createRadialGradient(x, y, 0, x, y, r);
-              blob.addColorStop(0, 'rgba(255,255,255,0.9)');
-              blob.addColorStop(1, 'rgba(255,255,255,0)');
+              // Each light has its own hue; in one colour they read as greys.
+              blob.addColorStop(0, `hsla(${k * 72 + t * 12}, 90%, 70%, 0.9)`);
+              blob.addColorStop(1, `hsla(${k * 72 + t * 12}, 90%, 70%, 0)`);
               g.fillStyle = blob;
               g.fillRect(x - r, y - r, r * 2, r * 2);
             }
@@ -391,7 +400,7 @@ Type here and the words print over the picture.</textarea>
         };
         show();
       }
-      for (const id of ['mode', 'layout', 'fit', 'color', 'background']) {
+      for (const id of ['mode', 'layout', 'fit', 'color', 'background', 'colorMode']) {
         $(id).oninput = (event) => screen.set({ [id]: event.target.value });
       }
       $('invert').onchange = (event) => screen.set({ invert: event.target.checked });

@@ -147,6 +147,54 @@ await test('demo page animates without errors', async (page) => {
 });
 
 for (kind of ['webgl', '2d']) {
+await test('colour mode: dots take the colour of the picture', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(() => {
+    // dark red, bright green, grey, and a white-on-clear overlay mark
+    const source = document.createElement('canvas');
+    source.width = 60;
+    source.height = 20;
+    const g = source.getContext('2d');
+    ['rgb(128,0,0)', 'rgb(0,255,0)', 'rgb(128,128,128)'].forEach((c, n) => {
+      g.fillStyle = c;
+      g.fillRect(n * 20, 0, 20, 20);
+    });
+    const s = make({ source, fit: 'fill', cell: 20, colorMode: 'picture', color: '#0000ff' }, 600, 200);
+    const pixel = (x, y) => [...snap(s).getImageData(x, y, 1, 1).data.slice(0, 3)];
+    const out = { red: pixel(10, 10), green: pixel(210, 10), grey: pixel(410, 10) };
+    out.redSmaller = coverage(s, 0, 0, 200, 200) < 0.5 * (Math.PI / 4) * 0.81 + 0.03;
+    const svg = new DOMParser().parseFromString(s.toSVG(), 'image/svg+xml');
+    out.svgFills = [...new Set([...svg.querySelectorAll('circle')].map((c) => c.getAttribute('fill')))];
+
+    // an overlay: white takes the dot colour, a colour keeps its own
+    const mark = new OffscreenCanvas(30, 10);
+    const m = mark.getContext('2d');
+    m.fillStyle = '#fff';
+    m.fillRect(0, 0, 1, 1);
+    m.fillStyle = 'rgb(200,100,0)';
+    m.fillRect(1, 0, 1, 1);
+    s.set({ overlay: mark });
+    s.render();
+    out.overlay = [pixel(10, 10), pixel(30, 10)];
+
+    s.set({ overlay: null, invert: true });
+    s.render();
+    out.inverted = pixel(10, 10); // ink on paper keeps the picture's own colour
+    s.set({ invert: false, colorMode: 'mono' });
+    s.render();
+    out.mono = pixel(210, 10);
+    return out;
+  });
+  assert.deepEqual(out.red, [255, 0, 0], 'a dark red is a small dot of full red');
+  assert.equal(out.redSmaller, true);
+  assert.deepEqual(out.green, [0, 255, 0]);
+  assert.deepEqual(out.grey, [255, 255, 255]);
+  assert.deepEqual(out.svgFills.sort(), ['#00ff00', '#ff0000', '#ffffff']);
+  assert.deepEqual(out.overlay, [[0, 0, 255], [255, 127, 0]]);
+  assert.deepEqual(out.inverted, [128, 0, 0]);
+  assert.deepEqual(out.mono, [0, 0, 255]);
+});
+
 await test('size mode: dot area follows brightness', async (page) => {
   await blank(page);
   const out = await page.evaluate(() => {
@@ -432,6 +480,10 @@ await test('svg element: circles, updates and export', async (page) => {
     out.writes = writes;
     out.rowAfter = [radii()[2], radii()[7], radii()[12]];
 
+    s.set({ colorMode: 'picture' });
+    out.tinted = [...new Set([...svg.querySelectorAll('circle')].filter((c) => Number(c.getAttribute('r')) > 0).map((c) => c.getAttribute('fill')))];
+    s.set({ colorMode: 'mono' });
+    out.untinted = svg.querySelectorAll('circle[fill]').length;
     s.set({ mode: 'opacity', color: 'red', background: null });
     const mid = svg.querySelectorAll('circle')[7];
     out.opacity = [mid.getAttribute('r'), Number(mid.getAttribute('fill-opacity'))];
@@ -489,6 +541,8 @@ await test('svg element: circles, updates and export', async (page) => {
   assert.deepEqual(out.centre, ['250', '10']);
   assert.equal(out.writes, 25, 'only the 25 dots that changed are rewritten');
   assert.equal(out.rowAfter[0], 9);
+  assert.deepEqual(out.tinted, ['#ffffff'], 'in colour mode each circle carries its own fill');
+  assert.equal(out.untinted, 0);
   assert.equal(out.opacity[0], '9');
   assert.ok(Math.abs(out.opacity[1] - 128 / 255) < 0.01, `opacity ${out.opacity[1]}`);
   assert.deepEqual(out.fill, ['red', 'none']);
@@ -700,10 +754,10 @@ await test('overlay: text and pictures laid over the picture', async (page) => {
   assert.deepEqual(out.element, { picture: true, over: true, alone: true });
 });
 
-await test('element demo page shows seven screens', async (page) => {
+await test('element demo page shows eight screens', async (page) => {
   await page.goto(`${base}/demo/element.html`);
   await page.waitForFunction(
-    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 7,
+    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 8,
   );
   await page.waitForTimeout(300);
   await page.screenshot({ path: '/tmp/dot-screen-element.png' });

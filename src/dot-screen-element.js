@@ -23,6 +23,7 @@ const ATTRIBUTES = {
   layout: ['layout', 'text'],
   fit: ['fit', 'text'],
   color: ['color', 'text'],
+  'color-mode': ['colorMode', 'text'],
   background: ['background', 'colour'],
   cell: ['cell', 'number'],
   'dot-size': ['dotSize', 'number'],
