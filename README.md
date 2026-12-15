@@ -238,6 +238,10 @@ attribute, because the browser will not let a page read their pixels otherwise.
 | `cell` | `6` | distance between dot centres, in CSS pixels |
 | `dotSize` | `0.9` | largest dot diameter as a fraction of `cell`; above 1 the dots merge (up to 2) |
 | `mode` | `'size'` | how brightness is shown (see below) |
+| `minSize` | `0` | smallest dot, as a fraction of the largest (see Limits) |
+| `maxSize` | `1` | largest dot, as a fraction of `dotSize` |
+| `minOpacity` | `0` | faintest dot in the `'opacity'` mode |
+| `maxOpacity` | `1` | strongest dot |
 | `layout` | `'square'` | `'square'` or `'hex'` (every other row shifted half a cell) |
 | `color` | `'#ffffff'` | dot colour, any CSS colour |
 | `colorMode` | `'mono'` | `'mono'`: every dot is `color`; `'picture'`: each dot takes the picture's colour (see Colour) |
@@ -278,6 +282,28 @@ dotScreen(canvas, {
   mode: (v, col, row) => ({ size: v > 0.5 ? 1 : 0.4, alpha: v }),
 });
 ```
+
+### Limits
+
+By default a black part of the picture has no dot at all. Raise a minimum and
+every dot of the grid always shows, at its smallest or faintest:
+
+```js
+dotScreen(canvas, { source, mode: 'size', minSize: 0.25 });       // never smaller than a quarter
+dotScreen(canvas, { source, mode: 'dither', minSize: 0.3 });      // off dots are small, not missing
+dotScreen(canvas, { source, mode: 'opacity', minOpacity: 0.15 }); // unlit dots glow faintly
+```
+
+| Mode | Brightness moves | Fixed at |
+|---|---|---|
+| `'size'`, `'dither'`, `'threshold'` | the size, from `minSize` to `maxSize` | `maxOpacity` |
+| `'opacity'` | the opacity, from `minOpacity` to `maxOpacity` | `maxSize` |
+
+All four run from 0 to 1. Parts of the screen with no picture, such as the
+margins of `fit: 'contain'`, show the smallest dot too, so the grid stays even.
+A function given as the `mode` returns its own sizes and is not limited. With
+the HTML element they are `min-size`, `max-size`, `min-opacity` and
+`max-opacity`.
 
 ### Colour
 

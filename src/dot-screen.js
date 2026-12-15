@@ -17,6 +17,10 @@ const DEFAULTS = {
   cell: 6, // grid pitch in CSS pixels
   dotSize: 0.9, // largest dot diameter as a fraction of the pitch, up to 2
   mode: 'size', // 'size' | 'opacity' | 'threshold' | 'dither' | function
+  minSize: 0, // smallest dot, as a fraction of the largest; above 0, every dot shows
+  maxSize: 1, // largest dot, as a fraction of dotSize
+  minOpacity: 0, // faintest dot in the 'opacity' mode; above 0, every dot shows
+  maxOpacity: 1, // strongest dot
   layout: 'square', // 'square' | 'hex'
   color: '#ffffff', // dot colour
   colorMode: 'mono', // 'mono': every dot is `color` | 'picture': from the picture
@@ -249,14 +253,15 @@ export function dotScreen(canvas, options = {}) {
   /** Turn the sampled pixels into a size and an opacity for every dot. */
   function shade() {
     const layers = overlayPixels.filter(Boolean);
-    if (!pixels && !layers.length) {
-      cells.fill(0);
-      return;
-    }
     const mode = opts.mode;
     const custom = typeof mode === 'function' ? mode : null;
     const threshold = opts.threshold;
     const top = layers.length - 1;
+    const unit = (n, fallback) => (Number.isFinite(+n) ? Math.min(1, Math.max(0, +n)) : fallback);
+    const minSize = unit(opts.minSize, 0);
+    const maxSize = unit(opts.maxSize, 1);
+    const minOpacity = unit(opts.minOpacity, 0);
+    const maxOpacity = unit(opts.maxOpacity, 1);
     const tinted = opts.colorMode === 'picture';
     if (!tinted) tints = null;
     else if (!tints || tints.length !== cols * rows * 3) tints = new Uint8Array(cols * rows * 3);
@@ -290,24 +295,29 @@ export function dotScreen(canvas, options = {}) {
           }
         }
 
-        if (v >= 0) {
-          if (custom) {
+        if (custom) {
+          if (v >= 0) {
             const out = custom(v, col, row);
             if (typeof out === 'number') size = out;
             else if (out) {
               size = out.size ?? 1;
               alpha = out.alpha ?? 1;
             }
-          } else if (mode === 'opacity') {
-            size = 1;
-            alpha = v;
-          } else if (mode === 'threshold') {
-            size = v >= threshold ? 1 : 0;
-          } else if (mode === 'dither') {
-            size = v > BAYER[(row & 7) * 8 + (col & 7)] ? 1 : 0;
-          } else {
-            size = Math.sqrt(v); // dot area follows brightness
           }
+        } else if (mode === 'opacity') {
+          // Brightness moves the opacity between its limits.
+          size = maxSize;
+          alpha = v > 0 ? minOpacity + v * (maxOpacity - minOpacity) : minOpacity;
+        } else {
+          // Brightness moves the size between its limits. Where there is no
+          // picture the dot is at its smallest.
+          let level = 0;
+          if (v < 0) level = 0;
+          else if (mode === 'threshold') level = v >= threshold ? 1 : 0;
+          else if (mode === 'dither') level = v > BAYER[(row & 7) * 8 + (col & 7)] ? 1 : 0;
+          else level = Math.sqrt(v); // dot area follows brightness
+          size = minSize + level * (maxSize - minSize);
+          alpha = maxOpacity;
         }
         const s = size >= 1 ? 255 : size > 0 ? (size * 255 + 0.5) | 0 : 0;
         const o = alpha >= 1 ? 255 : alpha > 0 ? (alpha * 255 + 0.5) | 0 : 0;
@@ -316,11 +326,16 @@ export function dotScreen(canvas, options = {}) {
 
         if (tinted && s && o) {
           const t = (k >> 1) * 3;
-          let r = from[i];
-          let g = from[i + 1];
-          let b = from[i + 2];
+          let r = from ? from[i] : 0;
+          let g = from ? from[i + 1] : 0;
+          let b = from ? from[i + 2] : 0;
           const most = Math.max(r, g, b);
-          if (from !== pixels && most - Math.min(r, g, b) < 16) {
+          if (most === 0 && !ownColour) {
+            // Black has no colour to show: a smallest dot here is the dot colour.
+            r = dotColour[0];
+            g = dotColour[1];
+            b = dotColour[2];
+          } else if (from !== pixels && most - Math.min(r, g, b) < 16) {
             // White or grey in an overlay (text, for one) takes the dot colour.
             r = dotColour[0];
             g = dotColour[1];
@@ -328,10 +343,10 @@ export function dotScreen(canvas, options = {}) {
           } else if (from !== pixels || !ownColour) {
             // The dot's size or opacity already shows the brightness, so the
             // colour is given at full strength: a dark red is a small red dot.
-            const gain = most ? 255 / most : 0;
-            r = most ? Math.round(r * gain) : 255;
-            g = most ? Math.round(g * gain) : 255;
-            b = most ? Math.round(b * gain) : 255;
+            const gain = 255 / most;
+            r = Math.round(r * gain);
+            g = Math.round(g * gain);
+            b = Math.round(b * gain);
           }
           tints[t] = r;
           tints[t + 1] = g;

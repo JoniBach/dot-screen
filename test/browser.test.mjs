@@ -250,6 +250,46 @@ await test('opacity, threshold, dither and invert', async (page) => {
   return `dither ${out.dither.join('/')} of 100`;
 });
 
+await test('min and max: size and opacity ranges', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(() => {
+    const source = solid(0, 255); // black on the left, white on the right
+    const s = make({ source, fit: 'fill', cell: 20, minSize: 0.5, maxSize: 0.8 }, 400, 200);
+    const out = {};
+    // width of the dot along its middle row: its diameter in pixels
+    const diameter = (x0) => {
+      const { data } = snap(s).getImageData(x0, 10, 20, 1);
+      let lit = 0;
+      for (let i = 0; i < data.length; i += 4) lit += data[i] / 255;
+      return Math.round(lit);
+    };
+    const centre = (x) => red(s, x, 10);
+    out.size = [diameter(0), diameter(200)];
+    s.set({ mode: 'threshold' });
+    out.threshold = [diameter(0), diameter(200)];
+    s.set({ mode: 'dither', minSize: 0.5, maxSize: 1 });
+    out.dither = [diameter(0), diameter(200)];
+    s.set({ mode: 'opacity', minOpacity: 0.2, maxOpacity: 0.6 });
+    out.opacity = [centre(10), centre(210), diameter(0) > 0];
+    s.set({ mode: 'size', minSize: 0, maxSize: 1, minOpacity: 0, maxOpacity: 0.5 });
+    out.capped = [centre(10), centre(210)];
+    // a clear part of the picture, and the colour mode, still get the smallest dot
+    s.set({ source: null, minSize: 0.5, maxOpacity: 1, colorMode: 'picture', color: '#ff0000' });
+    out.empty = [diameter(0), [...snap(s).getImageData(10, 10, 1, 1).data.slice(0, 3)]];
+    return out;
+  });
+  // the largest dot is 0.9 of the 20 pixel pitch: 18 pixels across
+  const about = (got, want) => got.every((value, n) => Math.abs(value - want[n]) <= 1);
+  assert.ok(about(out.size, [9, 14.4]), `half and 0.8 of 18 pixels: ${out.size}`);
+  assert.ok(about(out.threshold, [9, 14.4]), `threshold ${out.threshold}`);
+  assert.ok(about(out.dither, [9, 18]), `dither ${out.dither}`);
+  assert.ok(Math.abs(out.opacity[0] - 51) <= 3 && Math.abs(out.opacity[1] - 153) <= 3, `opacity ${out.opacity}`);
+  assert.equal(out.opacity[2], true);
+  assert.ok(out.capped[0] === 0 && Math.abs(out.capped[1] - 128) <= 3, `capped ${out.capped}`);
+  assert.ok(about([out.empty[0]], [9]), `no picture: ${out.empty[0]}`);
+  assert.deepEqual(out.empty[1], [255, 0, 0]);
+});
+
 await test('custom mode, hex layout, set() and transparent background', async (page) => {
   await blank(page);
   const out = await page.evaluate(() => {
@@ -754,10 +794,10 @@ await test('overlay: text and pictures laid over the picture', async (page) => {
   assert.deepEqual(out.element, { picture: true, over: true, alone: true });
 });
 
-await test('element demo page shows eight screens', async (page) => {
+await test('element demo page shows nine screens', async (page) => {
   await page.goto(`${base}/demo/element.html`);
   await page.waitForFunction(
-    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 8,
+    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 9,
   );
   await page.waitForTimeout(300);
   await page.screenshot({ path: '/tmp/dot-screen-element.png' });

@@ -37,6 +37,14 @@ export interface DotScreenOptions {
   /** Largest dot diameter as a fraction of the pitch, up to 2. Default 0.9. */
   dotSize?: number;
   mode?: DotMode;
+  /** Smallest dot, as a fraction of the largest. Above 0, every dot shows. Default 0. */
+  minSize?: number;
+  /** Largest dot, as a fraction of `dotSize`. Default 1. */
+  maxSize?: number;
+  /** Faintest dot in the 'opacity' mode. Above 0, every dot shows. Default 0. */
+  minOpacity?: number;
+  /** Strongest dot. Default 1. */
+  maxOpacity?: number;
   layout?: 'square' | 'hex';
   color?: string;
   /**

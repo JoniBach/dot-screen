@@ -2,7 +2,7 @@ import type { DotScreen, DotSource, TextSource } from './dot-screen.js';
 
 /**
  * The <dot-screen> element. Attributes: src, for, webcam, text, text-scale,
- * text-speed, text-align, text-valign, text-backdrop, text-margin, text-cursor, mode, layout, fit, color-mode,
+ * text-speed, text-align, text-valign, text-backdrop, text-margin, text-cursor, mode, layout, fit, color-mode, min-size, max-size, min-opacity, max-opacity,
  * color, background, cell, dot-size, brightness, contrast, gamma, threshold,
  * fps, pixel-ratio, invert, renderer (auto, webgl, 2d or svg), preserve.
  */
