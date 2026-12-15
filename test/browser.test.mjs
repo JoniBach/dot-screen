@@ -852,6 +852,125 @@ await test('overlay: text and pictures laid over the picture', async (page) => {
   assert.deepEqual(out.element, { picture: true, over: true, alone: true });
 });
 
+kind = 'webgl';
+await test('sizes for making things: SVG in millimetres, masks, and the demo size choice', async (page) => {
+  await blank(page);
+  const core = await page.evaluate(() => {
+    const s = make({ source: solid(255), cell: 20, minSize: 0.5 }, 200, 100);
+    const parse = (text) => new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+    const plain = parse(s.toSVG());
+    const card = parse(s.toSVG({ width: 85, unit: 'mm', background: false }));
+    const first = card.querySelector('circle');
+    const byHeight = parse(s.toSVG({ height: 2, unit: 'in' }));
+    const odd = parse(s.toSVG({ width: 50, unit: 'javascript' }));
+    const out = {
+      plain: [plain.getAttribute('width'), plain.getAttribute('viewBox'), plain.querySelectorAll('rect').length],
+      card: [card.getAttribute('width'), card.getAttribute('height'), card.getAttribute('viewBox'), card.querySelectorAll('rect').length, card.querySelectorAll('circle').length],
+      dot: [first.getAttribute('cx'), first.getAttribute('cy'), first.getAttribute('r')],
+      byHeight: [byHeight.getAttribute('width'), byHeight.getAttribute('height')],
+      odd: odd.getAttribute('width'),
+    };
+    // a mask: only the left half may have dots, though every dot has a smallest size
+    const half = new OffscreenCanvas(10, 5);
+    const g = half.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 5, 5);
+    s.set({ source: solid(0), mask: half });
+    out.masked = parse(s.toSVG()).querySelectorAll('circle').length;
+    s.set({ mask: null });
+    out.unmasked = parse(s.toSVG()).querySelectorAll('circle').length;
+    return out;
+  });
+  assert.deepEqual(core.plain, ['200', '0 0 200 100', 1]);
+  assert.deepEqual(core.card, ['85mm', '42.5mm', '0 0 85 42.5', 0, 50]);
+  assert.deepEqual(core.dot, ['4.25', '4.25', '3.825'], 'a dot 18 pixels across is 7.65 mm across');
+  assert.deepEqual(core.byHeight, ['4in', '2in']);
+  assert.equal(core.odd, '50', 'a unit that is not one is left off');
+  assert.equal(core.masked, 25);
+  assert.equal(core.unmasked, 50);
+
+  // the demo: a business card, then a round coaster with a cut line
+  await page.goto(`${base}/demo/`);
+  await page.waitForFunction(() => window.screenApi?.running);
+  const demo = await page.evaluate(async () => {
+    const $ = (id) => document.getElementById(id);
+    const frames = async (n = 4) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    const parse = (text) => new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+    const choose = async (id, value, type = 'change') => {
+      $(id).value = value;
+      $(id).dispatchEvent(new Event(type, { bubbles: true }));
+      await frames();
+    };
+    const box = () => $('screen').getBoundingClientRect();
+    const out = { window: [Math.round(box().width), $('cell').disabled, $('spacing').closest('label').hidden] };
+
+    await choose('size', '85x55');
+    const card = parse(window.makeSvg());
+    out.card = {
+      ratio: Math.abs(box().width / box().height - 85 / 55) < 0.01,
+      inWindow: box().right <= innerWidth && box().bottom <= innerHeight && box().left >= 274,
+      grid: window.screenApi.grid,
+      svg: [card.getAttribute('width'), card.getAttribute('height'), card.getAttribute('viewBox')],
+      controls: [$('cell').disabled, $('spacing').closest('label').hidden],
+    };
+    await choose('spacing', '0.5', 'input');
+    out.finer = window.screenApi.grid;
+
+    await choose('size', '100x100:round');
+    $('cut').checked = true;
+    $('svgBack').checked = false;
+    await choose('spacing', '2', 'input');
+    await choose('minSize', '0.3', 'input');
+    const coaster = parse(window.makeSvg());
+    const far = [...coaster.querySelectorAll('circle')].map((c) => Math.hypot(c.getAttribute('cx') - 50, c.getAttribute('cy') - 50));
+    out.coaster = {
+      shape: $('shape').value,
+      svg: [coaster.getAttribute('width'), coaster.getAttribute('viewBox'), coaster.querySelectorAll('rect').length],
+      cut: [coaster.querySelector('ellipse').getAttribute('rx'), coaster.querySelector('ellipse').getAttribute('stroke')],
+      roundGround: (() => {
+        $('svgBack').checked = true;
+        const withGround = parse(window.makeSvg());
+        $('svgBack').checked = false;
+        return [withGround.querySelectorAll('rect').length, withGround.querySelectorAll('ellipse').length];
+      })(),
+      dots: far.length,
+      allInside: Math.max(...far) <= 50,
+    };
+
+    await choose('size', 'custom');
+    $('sizeW').value = 40;
+    $('sizeH').value = 120;
+    $('sizeW').dispatchEvent(new Event('input', { bubbles: true }));
+    await frames();
+    out.custom = [parse(window.makeSvg()).getAttribute('viewBox'), !$('customSize').hidden];
+
+    await choose('size', 'window');
+    out.back = [Math.round(box().width), $('cell').disabled, parse(window.makeSvg()).getAttribute('width')];
+    return out;
+  });
+  assert.deepEqual(demo.window, [1280, false, true]);
+  assert.deepEqual(demo.card, {
+    ratio: true,
+    inWindow: true,
+    grid: { cols: 85, rows: 55, dots: 4675 },
+    svg: ['85mm', '55mm', '0 0 85 55'],
+    controls: [true, false],
+  });
+  assert.deepEqual(demo.finer, { cols: 170, rows: 110, dots: 18700 }, 'a dot every half millimetre');
+  assert.equal(demo.coaster.shape, 'round');
+  assert.deepEqual(demo.coaster.svg, ['100mm', '0 0 100 100', 0]);
+  assert.deepEqual(demo.coaster.cut, ['50', '#ff0000']);
+  assert.deepEqual(demo.coaster.roundGround, [0, 2], 'a round piece has a round background, and its cut line');
+  assert.ok(demo.coaster.dots > 1800 && demo.coaster.dots < 2000, `about pi / 4 of 2,500 dots: ${demo.coaster.dots}`);
+  assert.equal(demo.coaster.allInside, true);
+  assert.deepEqual(demo.custom, ['0 0 40 120', true]);
+  assert.deepEqual(demo.back, [1280, false, '1280']);
+});
+
+kind = '';
+
 await test('dot-ui: components share one grid fixed to the page', async (page) => {
   await blank(page);
   const out = await page.evaluate(async () => {

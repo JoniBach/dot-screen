@@ -34,6 +34,11 @@ export interface DotScreenOptions {
    * pixels let the picture through.
    */
   overlay?: DotSource | DotSource[] | null;
+  /**
+   * A source that says where dots may be: where it is clear or dark there is
+   * no dot at all, not even the smallest. For a round or shaped piece.
+   */
+  mask?: DotSource | null;
   /** Grid pitch in CSS pixels. Default 6. */
   cell?: number;
   /** Largest dot diameter as a fraction of the pitch, up to 2. Default 0.9. */
@@ -83,8 +88,18 @@ export interface DotScreen {
   /** The element drawn on (the same as `element`). */
   readonly canvas: HTMLCanvasElement | SVGSVGElement;
   readonly element: HTMLCanvasElement | SVGSVGElement;
-  /** The dots as they are now, as the text of an SVG file. */
-  toSVG(): string;
+  /**
+   * The dots as they are now, as the text of an SVG file. With a width or a
+   * height it is scaled to that, and with a unit that is its real size on
+   * paper: `{ width: 85, unit: 'mm' }`. `background: false` leaves the
+   * background out.
+   */
+  toSVG(options?: {
+    width?: number;
+    height?: number;
+    unit?: 'px' | 'mm' | 'cm' | 'in' | 'pt' | 'pc';
+    background?: boolean;
+  }): string;
   readonly options: Required<DotScreenOptions>;
   readonly running: boolean;
   /** With a transition: true while dots are still on their way. */

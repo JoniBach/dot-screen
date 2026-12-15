@@ -197,6 +197,22 @@ a frame to print, a plotter or a drawing program:
 const file = new Blob([screen.toSVG()], { type: 'image/svg+xml' });
 ```
 
+Give it a real size for something to be printed, cut or engraved, such as a
+business card or a coaster:
+
+```js
+screen.toSVG({ width: 85, unit: 'mm' });                    // 85 mm wide; the height follows
+screen.toSVG({ width: 100, unit: 'mm', background: false }); // the dots alone
+```
+
+The units are `mm`, `cm`, `in`, `pt` and `pc`. The demo has a Size choice
+(business card, coaster, A6, A4 or your own in millimetres) with the spacing
+of the dots in millimetres, a round shape, and a hairline to cut along.
+
+For a piece that is not a rectangle, the `mask` option takes a source that
+says where dots may be: where it is clear or dark there is no dot at all, not
+even the smallest. The demo's round coaster uses one.
+
 **Draw live into an `<svg>`.** Give `dotScreen` an `<svg>` element instead of
 a canvas, and it keeps one `<circle>` per grid cell, writing only the radii and
 opacities that change:
@@ -241,6 +257,7 @@ attribute, because the browser will not let a page read their pixels otherwise.
 |---|---|---|
 | `source` | `null` | what to show (see above) |
 | `overlay` | `null` | a source, or a list of them, laid over the picture (see Overlays) |
+| `mask` | `null` | a source; where it is clear or dark there is no dot at all (see SVG) |
 | `cell` | `6` | distance between dot centres, in CSS pixels |
 | `dotSize` | `0.9` | largest dot diameter as a fraction of `cell`; above 1 the dots merge (up to 2) |
 | `mode` | `'size'` | how brightness is shown (see below) |
@@ -359,7 +376,7 @@ time, which is slower than its single-colour drawing.
 | `render()` | draws one frame now |
 | `start()` / `stop()` | starts or stops redrawing every frame |
 | `destroy()` | stops and frees everything |
-| `toSVG()` | returns the current dots as the text of an SVG file |
+| `toSVG(options)` | returns the current dots as the text of an SVG file, at a real size if asked (see SVG) |
 | `grid` | `{ cols, rows, dots }` for the current size |
 | `running`, `renderer`, `options`, `element` | the current state |
 

@@ -14,6 +14,7 @@
 const DEFAULTS = {
   source: null, // image, video, canvas, ImageBitmap, or { frame(now, grid) }
   overlay: null, // a source, or a list of them, laid over the picture
+  mask: null, // a source; where it is clear or dark there is no dot at all
   cell: 6, // grid pitch in CSS pixels
   dotSize: 0.9, // largest dot diameter as a fraction of the pitch, up to 2
   mode: 'size', // 'size' | 'opacity' | 'threshold' | 'dither' | function
@@ -79,6 +80,7 @@ export function dotScreen(canvas, options = {}) {
   let overlaySampler = null;
   let octx = null;
   let overlayPixels = []; // last sampled frame of each overlay
+  let maskPixels = null; // last sampled frame of the mask
   let cells = new Uint8Array(2); // size and opacity per dot, 0 to 255
   let tints = null; // red, green, blue per dot, in the 'picture' colour mode
   let shown = null; // what is drawn: `cells`, or the eased version of it
@@ -181,6 +183,7 @@ export function dotScreen(canvas, options = {}) {
         sampler.height = rows;
         pixels = null;
         overlayPixels = [];
+        maskPixels = null;
         cells = new Uint8Array(cols * rows * 2);
       }
       changed = true;
@@ -249,7 +252,7 @@ export function dotScreen(canvas, options = {}) {
   function sample(now) {
     pixels = read(opts.source, now, sctx, opts.fit, false) ?? pixels;
     const list = overlays();
-    if (list.length) {
+    if (list.length || opts.mask) {
       if (!octx) {
         overlaySampler = makeCanvas(cols, rows);
         octx = overlaySampler.getContext('2d', { willReadFrequently: true });
@@ -263,6 +266,7 @@ export function dotScreen(canvas, options = {}) {
       overlayPixels[n] = read(list[n], now, octx, 'contain', true) ?? overlayPixels[n] ?? null;
     }
     overlayPixels.length = list.length;
+    maskPixels = opts.mask ? (read(opts.mask, now, octx, 'fill', false) ?? maskPixels) : null;
   }
 
   /** Turn the sampled pixels into a size and an opacity for every dot. */
@@ -313,6 +317,16 @@ export function dotScreen(canvas, options = {}) {
     let k = 0;
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++, i += 4, k += 2) {
+        // Outside the mask there is no dot, not even the smallest.
+        if (maskPixels) {
+          const seen = maskPixels[i + 3];
+          const light = (maskPixels[i] * 54 + maskPixels[i + 1] * 183 + maskPixels[i + 2] * 19) >> 8;
+          if (seen < 128 || light < 128) {
+            cells[k] = 0;
+            cells[k + 1] = 0;
+            continue;
+          }
+        }
         // Most of a page of text is empty: nothing in the picture here and
         // nothing in any overlay. Such a dot is settled at once.
         let any = pixels ? pixels[i + 3] : 0;
@@ -507,28 +521,44 @@ export function dotScreen(canvas, options = {}) {
 
   /**
    * The dots as they are now, as the text of an SVG file: one <circle> per
-   * visible dot, in CSS pixels. Works with every renderer.
+   * visible dot. Works with every renderer. By default it is in CSS pixels;
+   * `{ width: 85, unit: 'mm' }` makes it that wide on paper, and
+   * `{ background: false }` leaves the background out.
    */
-  function toSVG() {
+  function toSVG(options = {}) {
     const f = frame();
-    const unit = (n) => +(n / scale).toFixed(2);
-    const w = unit(f.width);
-    const h = unit(f.height);
+    // With a width or a height the drawing is scaled to it, and with a unit
+    // (mm, cm, in, pt, pc) that is its real size: 85 mm is 85 mm on paper.
+    const across = f.width / scale;
+    const down = f.height / scale;
+    const wide = Number(options.width) > 0 ? options.width / across : 0;
+    const tall = Number(options.height) > 0 ? options.height / down : 0;
+    // Given both, the drawing is exactly that size (they should be in
+    // proportion); given one, the other follows.
+    const kx = wide || tall || 1;
+    const ky = tall || wide || 1;
+    const places = kx === 1 && ky === 1 ? 2 : 3;
+    const unit = (n) => +((n / scale) * Math.min(kx, ky)).toFixed(places);
+    const unitX = (n) => +((n / scale) * kx).toFixed(places);
+    const unitY = (n) => +((n / scale) * ky).toFixed(places);
+    const measure = /^(mm|cm|in|pt|pc)$/.test(options.unit ?? '') ? options.unit : '';
+    const w = unitX(f.width);
+    const h = unitY(f.height);
     const parts = [
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}${measure}" height="${h}${measure}" viewBox="0 0 ${w} ${h}">`,
     ];
-    if (f.background) {
+    if (f.background && options.background !== false) {
       parts.push(`<rect width="100%" height="100%" fill="${escapeAttribute(f.background)}"/>`);
     }
     parts.push(`<g fill="${escapeAttribute(f.color)}">`);
     let k = 0;
     for (let row = 0; row < f.rows; row++) {
-      const cy = unit(f.originY + (row + 0.5) * f.rowPitch);
+      const cy = unitY(f.originY + (row + 0.5) * f.rowPitch);
       const shift = f.hex && row & 1 ? f.pitch / 2 : 0;
       for (let col = 0; col < f.cols; col++, k += 2) {
         const r = unit((f.cells[k] / 255) * f.radius);
         if (!(r > 0)) continue;
-        const cx = unit(f.originX + (col + 0.5) * f.pitch + shift);
+        const cx = unitX(f.originX + (col + 0.5) * f.pitch + shift);
         const alpha = f.cells[k + 1];
         const fade = alpha < 255 ? ` fill-opacity="${+(alpha / 255).toFixed(3)}"` : '';
         const t = (k >> 1) * 3;
@@ -576,9 +606,10 @@ export function dotScreen(canvas, options = {}) {
     opts.source = source ?? null;
     pixels = null;
     overlayPixels = [];
+    maskPixels = null;
     const moving =
       opts.animate === 'auto'
-        ? isMoving(opts.source) || overlays().some(isMoving)
+        ? isMoving(opts.source) || overlays().some(isMoving) || isMoving(opts.mask)
         : Boolean(opts.animate);
     if (moving) {
       start();
@@ -600,7 +631,7 @@ export function dotScreen(canvas, options = {}) {
     Object.assign(opts, rest);
     buildTone();
     layout();
-    if ('source' in changes || 'animate' in changes || 'overlay' in changes) {
+    if ('source' in changes || 'animate' in changes || 'overlay' in changes || 'mask' in changes) {
       setSource('source' in changes ? source : opts.source);
     } else {
       render();
