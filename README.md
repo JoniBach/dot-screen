@@ -422,6 +422,31 @@ with it.
 | `<dot-radio>` | `name`, `label`, `value`, `disabled` | one choice from a few, all shown; `<option>` elements inside |
 | `<dot-slider>` | `name`, `label`, `min`, `max`, `step`, `value`, `disabled` | a number picked by sliding |
 | `<dot-textarea>` | `name`, `label`, `value`, `placeholder`, `rows`, `required`, `disabled` | a text field of several lines |
+| `<dot-icon>` | `name`, `scale`, `label` | a small picture, seven dots square |
+| `<dot-alert>` | `kind` (info, warning, ok), and those of `<dot-text>` | a notice with an icon beside it |
+| `<dot-card>` | `src`, `alt`, `ratio`, `heading` | a box with a picture across the top, a heading, and what you put inside |
+| `<dot-header>` | `heading`, `href` | the bar at the top: the site's name and its links, which fold behind a menu button on a narrow screen |
+| `<dot-footer>` | | the foot of a page, under a dotted line |
+| `<dot-dialog>` | `heading`, `open` | a box over the page, which dims by losing every other dot; `show()`, `close()`, the Escape key and its own button work it |
+| `<dot-toast>` | `time` | a short message at the foot of the window that goes away; `page.toast('Saved')` makes one |
+
+Any component can have a `tip` attribute: a short note the page shows beside
+it when it is pointed at or has the keyboard. A `<dot-button>` takes an `icon`
+before its label, or alone with a `label` for screen readers.
+
+The icons are `arrow-right`, `arrow-left`, `arrow-up`, `arrow-down`,
+`chevron-right`, `chevron-left`, `chevron-down`, `chevron-up`, `check`,
+`cross`, `plus`, `minus`, `menu`, `search`, `heart`, `star`, `home`, `user`,
+`mail`, `info`, `warning`, `play`, `pause`, `external`, `download` and `clock`.
+Add your own to the `icons` object as seven strings of seven characters:
+
+```js
+import { icons } from 'dot-screen/ui';
+icons.box = ['#######', '#.....#', '#.....#', '#.....#', '#.....#', '#.....#', '#######'];
+```
+
+Components can be used inside the shadow root of a web component of your own:
+they find their `<dot-page>` through it.
 
 Inside `<dot-text>`, `<dot-heading>` and `<dot-quote>`, an `<a href>` is a
 link: it is underlined, fills when pointed at or focused, and can be clicked or
@@ -506,12 +531,17 @@ Each block becomes one component, so JSON and HTML can do the same things.
 | `radio` | `name`, `label`, `options`, `value`, `disabled` |
 | `slider` | `name`, `label`, `min`, `max`, `step`, `value`, `disabled` |
 | `textarea` | `name`, `label`, `value`, `placeholder`, `rows`, `required`, `disabled` |
+| `icon` | `name`, `scale`, `label` |
+| `alert` | `text`, `kind` |
+| `card` | `src`, `alt`, `ratio`, `heading`, `blocks` |
+| `dialog` | `id`, `heading`, `blocks` |
+| `footer` | `blocks` |
 
 `options` is a list of texts, or of `{ "value", "text" }`. In the `text` of a
 heading, text or quote, `[words](address)` is a link and `*words*` is emphasis:
 `"See [the times](#/times), *daily*."`
 
-Any block can have an `id`, and `hidden: true` to start hidden.
+Any block can have an `id`, `hidden: true` to start hidden, and a `tip`.
 
 A button does one of a small fixed set of things:
 
@@ -519,11 +549,15 @@ A button does one of a small fixed set of things:
 |---|---|
 | `to: 'book'` | goes to that page |
 | `href: 'https://…'` | opens a web address (`newTab: true` for a new tab) |
-| `show`, `hide`, `toggle` | shows or hides the block with that `id` |
+| `show`, `hide`, `toggle` | shows or hides the block with that `id`, or opens and closes a dialog |
+| `toast: 'Saved'` | shows a short message at the foot of the window |
 | `action: 'name'` | tells your script, and does nothing itself; the event carries the values of the page's fields |
 
 - **Pages** are kept in the address as `#/book`, so the back button works and
-  no server set-up is needed. `nav` is a row of buttons shown on every page.
+  no server set-up is needed.
+- **`nav`** is the links of the header shown on every page, beside the `title`;
+  on a phone they fold behind a menu button. **`footer`** is a list of blocks
+  shown at the foot of every page.
 - **Text is never read as HTML**, and addresses may only be `http`, `https`,
   `mailto` or `tel` (plus `data` and `blob` for pictures), so JSON from
   somewhere you do not control cannot run script.

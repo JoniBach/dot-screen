@@ -96,7 +96,7 @@ export class DotPage extends HTMLElementBase {
       ':host{display:block;position:relative;box-sizing:border-box;min-height:100vh;' +
       'padding:calc(var(--dot)*8);background:var(--dot-paper);color:var(--dot-color)}' +
       ':host([hidden]){display:none}' +
-      '.content{max-width:var(--dot-width,960px);margin:0 auto}' +
+      '.content{max-width:var(--dot-width,960px);margin:0 auto}[hidden]{display:none!important}' +
       'canvas{position:fixed;left:0;top:0;pointer-events:none;z-index:var(--dot-layer,1)}' +
       '</style><div class="content" part="content"><slot></slot></div>';
   }
@@ -117,6 +117,9 @@ export class DotPage extends HTMLElementBase {
     });
     addEventListener('scroll', this.#onChange, { passive: true });
     addEventListener('resize', this.#onChange);
+    for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
+      this.addEventListener(type, (event) => this.#tipFor(event));
+    }
     this.invalidate();
   }
 
@@ -178,6 +181,37 @@ export class DotPage extends HTMLElementBase {
     this.#parts.delete(part);
     this.#ordered = null;
     this.invalidate();
+  }
+
+  /** Work out again what is drawn over what, as when a dialog opens. */
+  reorder() {
+    this.#ordered = null;
+    this.invalidate();
+  }
+
+  /** Show a short message at the foot of the window. */
+  toast(text, { time = 4000 } = {}) {
+    const toast = document.createElement('dot-toast');
+    toast.textContent = text;
+    toast.setAttribute('time', String(time));
+    this.shadowRoot.append(toast);
+    return toast;
+  }
+
+  /** Show the tip of whatever the pointer or the keyboard is on. */
+  #tipFor(event) {
+    const target = event.type.endsWith('out') ? null : event.target.closest?.('[tip]');
+    const tip = this.shadowRoot.querySelector('dot-tooltip');
+    if (!target || !target.getAttribute('tip')) {
+      if (tip && !tip.hidden) {
+        tip.hidden = true;
+        this.invalidate();
+      }
+      return;
+    }
+    const text = target.getAttribute('tip');
+    if (!target.hasAttribute('aria-description')) target.setAttribute('aria-description', text);
+    (tip ?? this.shadowRoot.appendChild(document.createElement('dot-tooltip'))).point(target, text);
   }
 
   /** Ask for the page to be drawn again on the next frame. */
@@ -251,17 +285,29 @@ export class DotPage extends HTMLElementBase {
     const over = this.#over.getContext('2d');
     base.clearRect(0, 0, cols, rows);
     over.clearRect(0, 0, cols, rows);
-    this.#ordered ??= [...this.#parts].sort((a, b) =>
-      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-    );
+    if (!this.#ordered) {
+      // Lower layers first (the page, then dialogs, toasts, tips), and
+      // within a layer the order of the page.
+      const layers = new Map([...this.#parts].map((part) => [part, layerOf(part)]));
+      this.#ordered = [...this.#parts].sort(
+        (a, b) => layers.get(a) - layers.get(b) || (comesBefore(a, b) ? -1 : 1),
+      );
+    }
 
     let moving = false;
     for (const part of this.#ordered) {
-      const box = part.getBoundingClientRect();
-      if (!box.width || !box.height) continue;
+      const box = part.dotBox ? part.dotBox() : part.getBoundingClientRect();
+      if (!box || !box.width || !box.height) continue;
       if (box.bottom < 0 || box.top > viewHeight || box.right < 0 || box.left > viewWidth) continue;
       const col = Math.round((box.left + scrollX) / pitch) - firstCol;
       const row = Math.round((box.top + scrollY) / pitch) - firstRow;
+      // Where another box (something inside the part) is, in the part's dots.
+      const place = (inner) => ({
+        x: Math.round((inner.left + scrollX) / pitch) - firstCol - col,
+        y: Math.round((inner.top + scrollY) / pitch) - firstRow - row,
+        cols: Math.max(1, Math.round(inner.width / pitch)),
+        rows: Math.max(1, Math.round(inner.height / pitch)),
+      });
       const width = Math.max(1, Math.round(box.width / pitch));
       const height = Math.max(1, Math.round(box.height / pitch));
       for (const layer of [base, over]) {
@@ -271,7 +317,7 @@ export class DotPage extends HTMLElementBase {
         layer.rect(0, 0, width, height);
         layer.clip();
       }
-      part.paintDots({ base, over, cols: width, rows: height, now, pitch });
+      part.paintDots({ base, over, cols: width, rows: height, now, pitch, place });
       base.restore();
       over.restore();
       if (part.animated) moving = true;
@@ -282,6 +328,47 @@ export class DotPage extends HTMLElementBase {
 }
 
 // ---- the base of every component -------------------------------------------
+
+/** The <dot-page> an element is in, looking out through any shadow roots. */
+function findPage(element) {
+  for (let node = element; node; node = node.getRootNode().host) {
+    const page = node.closest?.('dot-page');
+    if (page) return page;
+  }
+  return null;
+}
+
+/** The chain from a node out through the shadow hosts that hold it. */
+function hosts(node) {
+  const chain = [node];
+  for (let host = node.getRootNode().host; host; host = host.getRootNode().host) chain.push(host);
+  return chain;
+}
+
+/** Whether a comes before b in the page as it is seen, shadow roots and all. */
+function comesBefore(a, b) {
+  const chainA = hosts(a);
+  const chainB = hosts(b);
+  for (const x of chainA) {
+    for (const y of chainB) {
+      if (x.getRootNode() !== y.getRootNode()) continue;
+      if (x === y) return chainA[0] === x; // a holds b in its shadow root
+      return Boolean(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  }
+  return false;
+}
+
+/** The layer a part is drawn on: its own, or that of what it is inside. */
+function layerOf(part) {
+  for (let node = part; node && node.localName !== 'dot-page'; ) {
+    const layer = node.dotLayer;
+    if (layer) return layer;
+    node = node.assignedSlot ?? node.parentNode ?? node.host;
+    if (node instanceof ShadowRoot) node = node.host;
+  }
+  return 0;
+}
 
 /**
  * A component that paints into the page's dots. Subclasses give:
@@ -295,7 +382,7 @@ export class DotPart extends HTMLElementBase {
   #resize = null;
 
   connectedCallback() {
-    this.page = this.closest('dot-page');
+    this.page = findPage(this);
     this.page?.register?.(this);
     this.#resize = new ResizeObserver(() => this.refresh());
     this.#resize.observe(this);
@@ -475,14 +562,15 @@ export class DotText extends DotPart {
     const pitch = this.pitch;
     const width = this.clientWidth;
     if (!width) return;
-    const cols = Math.max(GLYPH_ADVANCE, Math.floor(width / pitch) - this.inset);
+    const pad = this.pad;
+    const cols = Math.max(GLYPH_ADVANCE, Math.floor(width / pitch) - pad.left - pad.right);
     const { text, links, marks } = this.#read();
     const words = text.split(/\s+/);
-    // A line should hold the longest word, and a dozen characters if the text
+    // A line should hold the longest word, and eleven characters if the text
     // has that many.
     const longest = Math.max(
       Math.min(12, Math.max(1, ...words.map((word) => word.length))),
-      Math.min(12, text.length),
+      Math.min(11, text.length),
     );
 
     // Use the size asked for, or the largest below it that fits that in.
@@ -506,7 +594,7 @@ export class DotText extends DotPart {
       backdrop: this.getAttribute('backdrop') || 'none',
       margin: this.getAttribute('margin'),
     });
-    this.style.height = `${this.#rows * pitch}px`;
+    this.style.height = `${(this.#rows + pad.top + pad.bottom) * pitch}px`;
     this.#placeLinks(pitch);
   }
 
@@ -521,12 +609,13 @@ export class DotText extends DotPart {
       const to = Math.min(range.end, end, upTo);
       if (from >= to) return;
       const lineWide = (end - start) * advance - scale;
-      let x = this.inset;
+      const pad = this.pad;
+      let x = pad.left;
       if (align === 'center') x += Math.floor((this.#cols - lineWide) / 2);
       else if (align === 'right') x += this.#cols - lineWide;
       pieces.push({
         x: x + (from - start) * advance,
-        y: line * LINE_ADVANCE * scale,
+        y: pad.top + line * LINE_ADVANCE * scale,
         width: (to - from) * advance - scale,
         height: LINE_HEIGHT * scale,
       });
@@ -566,7 +655,7 @@ export class DotText extends DotPart {
   paintDots({ over, now }) {
     if (!this.#cols) return;
     const picture = this.#source.frame(now, { cols: this.#cols, rows: this.#rows, overlay: true });
-    over.drawImage(picture, this.inset, 0);
+    over.drawImage(picture, this.pad.left, this.pad.top);
     if (!this.#links.length && !this.#marks.length) return;
 
     const scale = this.#scale;
@@ -593,6 +682,11 @@ export class DotText extends DotPart {
   /** Dots left clear down the left side. */
   get inset() {
     return 0;
+  }
+
+  /** Dots left clear on each side of the words. */
+  get pad() {
+    return { left: this.inset, right: 0, top: 0, bottom: 0 };
   }
 
   get animated() {
@@ -702,11 +796,12 @@ export class DotImage extends DotPart {
 /**
  * <dot-button>: a button, or with href a link. The label is its text.
  * Attributes: href, target, scale, current (drawn filled, for "you are here"),
- * disabled. It is a real <button> or <a>, so clicks, the keyboard and screen
+ * disabled, icon (one of the icons, before the label or alone), label (said by
+ * screen readers, for a button that is only an icon). It is a real <button> or <a>, so clicks, the keyboard and screen
  * readers work as usual.
  */
 export class DotButton extends DotPart {
-  static observedAttributes = ['href', 'target', 'scale', 'current', 'disabled'];
+  static observedAttributes = ['href', 'target', 'scale', 'current', 'disabled', 'icon', 'label'];
 
   #label = textSource({ padding: 0, follow: false, backdrop: 'none' });
   #control = null;
@@ -792,28 +887,36 @@ export class DotButton extends DotPart {
     const pitch = this.pitch;
     const scale = Math.max(1, Math.round(number(this.getAttribute('scale'), 1)));
     const text = tidy(this.textContent).replace(/\n+/g, ' ');
-    const length = Math.max(1, printable(text).length);
-    const textCols = length * GLYPH_ADVANCE * scale - scale;
+    const length = printable(text).length;
+    const textCols = Math.max(0, length * GLYPH_ADVANCE * scale - scale);
     const textRows = LINE_HEIGHT * scale;
     const padX = 4 * scale;
     const padY = 3 * scale;
+    // An icon sits before the words, or alone if there are none.
+    const icon = icons[this.getAttribute('icon')] ? ICON * scale : 0;
+    const gap = icon && textCols ? 3 * scale : 0;
     this.#box = {
-      cols: textCols + padX * 2 + 2,
+      cols: icon + gap + textCols + padX * 2 + 2,
       rows: 7 * scale + padY * 2 + 2,
       textCols,
       textRows,
-      padX,
+      padX: padX + icon + gap,
       padY,
+      icon: icon ? { x: 1 + padX, y: 1 + padY, scale } : null,
     };
+    const spoken = this.getAttribute('label');
+    if (spoken) this.#control?.setAttribute('aria-label', spoken);
+    else this.#control?.removeAttribute('aria-label');
     this.#label.set({ text, scale, wrap: false });
     this.style.width = `${this.#box.cols * pitch}px`;
     this.style.height = `${this.#box.rows * pitch}px`;
   }
 
   paintDots({ over, now }) {
-    const { cols, rows, textCols, textRows, padX, padY } = this.#box;
+    const { cols, rows, textCols, textRows, padX, padY, icon } = this.#box;
     if (!cols) return;
-    const label = this.#label.frame(now, { cols: textCols, rows: textRows, overlay: true });
+    const label = this.#label.frame(now, { cols: Math.max(1, textCols), rows: textRows, overlay: true });
+    const name = this.getAttribute('icon');
     const disabled = this.hasAttribute('disabled');
     const filled =
       !disabled && (this.hasAttribute('current') || this.#hover || this.#focus || this.#pressed);
@@ -827,7 +930,8 @@ export class DotButton extends DotPart {
       g.fillStyle = INK;
       g.fillRect(0, 0, cols, rows);
       g.globalCompositeOperation = 'destination-out';
-      g.drawImage(label, 1 + padX, 1 + padY);
+      if (textCols) g.drawImage(label, 1 + padX, 1 + padY);
+      if (icon) drawIcon(g, name, icon.x, icon.y, icon.scale);
       over.drawImage(block, 0, 0);
     } else {
       over.fillStyle = INK;
@@ -840,7 +944,8 @@ export class DotButton extends DotPart {
         over.fillRect(0, y, 1, 1);
         over.fillRect(cols - 1, y, 1, 1);
       }
-      over.drawImage(label, 1 + padX, 1 + padY);
+      if (textCols) over.drawImage(label, 1 + padX, 1 + padY);
+      if (icon) drawIcon(over, name, icon.x, icon.y, icon.scale);
     }
     // Rounded: leave the four corner dots to whatever is behind.
     for (const [x, y] of [[0, 0], [cols - 1, 0], [0, rows - 1], [cols - 1, rows - 1]]) {
@@ -967,7 +1072,7 @@ export class DotRow extends HTMLElementBase {
       '<style>:host{display:flex;flex-wrap:wrap;align-items:flex-start;' +
       `gap:calc(var(--dot,3px)*var(--gap,8));${SPACE_BELOW}}${HOST}` +
       '::slotted(*){flex:1 1 calc(var(--dot,3px)*90);min-width:0;margin-bottom:0}' +
-      '::slotted(dot-button),::slotted(dot-badge){flex:0 0 auto;margin:0}</style><slot></slot>';
+      '::slotted(dot-button),::slotted(dot-badge),::slotted(dot-icon){flex:0 0 auto;margin:0}</style><slot></slot>';
   }
 
   static observedAttributes = ['gap'];
@@ -2284,6 +2389,436 @@ export class DotTextarea extends DotField {
   }
 }
 
+// ---- icons -----------------------------------------------------------------------
+
+/**
+ * The icons, each seven dots square. Add your own: a list of seven strings of
+ * seven characters, where anything but "." is a dot.
+ */
+// prettier-ignore
+export const icons = {
+  'arrow-right':   ['...#...', '....#..', '.....#.', '#######', '.....#.', '....#..', '...#...'],
+  'arrow-left':    ['...#...', '..#....', '.#.....', '#######', '.#.....', '..#....', '...#...'],
+  'arrow-up':      ['...#...', '..###..', '.#.#.#.', '#..#..#', '...#...', '...#...', '...#...'],
+  'arrow-down':    ['...#...', '...#...', '...#...', '#..#..#', '.#.#.#.', '..###..', '...#...'],
+  'chevron-right': ['..#....', '...#...', '....#..', '.....#.', '....#..', '...#...', '..#....'],
+  'chevron-left':  ['....#..', '...#...', '..#....', '.#.....', '..#....', '...#...', '....#..'],
+  'chevron-down':  ['.......', '.......', '#.....#', '.#...#.', '..#.#..', '...#...', '.......'],
+  'chevron-up':    ['.......', '...#...', '..#.#..', '.#...#.', '#.....#', '.......', '.......'],
+  check:           ['.......', '......#', '.....#.', '#...#..', '.#.#...', '..#....', '.......'],
+  cross:           ['#.....#', '.#...#.', '..#.#..', '...#...', '..#.#..', '.#...#.', '#.....#'],
+  plus:            ['...#...', '...#...', '...#...', '#######', '...#...', '...#...', '...#...'],
+  minus:           ['.......', '.......', '.......', '#######', '.......', '.......', '.......'],
+  menu:            ['.......', '#######', '.......', '#######', '.......', '#######', '.......'],
+  search:          ['.###...', '#...#..', '#...#..', '#...#..', '.###...', '....##.', '.....##'],
+  heart:           ['.##.##.', '#######', '#######', '#######', '.#####.', '..###..', '...#...'],
+  star:            ['...#...', '...#...', '#######', '.#####.', '..###..', '.##.##.', '#.....#'],
+  home:            ['...#...', '..###..', '.#####.', '#######', '.#...#.', '.#.#.#.', '.#.#.#.'],
+  user:            ['..###..', '..###..', '..###..', '.......', '.#####.', '#######', '#######'],
+  mail:            ['.......', '#######', '##...##', '#.#.#.#', '#..#..#', '#.....#', '#######'],
+  info:            ['.#####.', '#..#..#', '#.....#', '#..#..#', '#..#..#', '#..#..#', '.#####.'],
+  warning:         ['...#...', '..#.#..', '.#.#.#.', '.#.#.#.', '#.....#', '#..#..#', '#######'],
+  play:            ['.#.....', '.##....', '.###...', '.####..', '.###...', '.##....', '.#.....'],
+  pause:           ['.##.##.', '.##.##.', '.##.##.', '.##.##.', '.##.##.', '.##.##.', '.##.##.'],
+  external:        ['..#####', '.....##', '....#.#', '#..#..#', '#.#....', '#.....#', '#####..'],
+  download:        ['...#...', '...#...', '#..#..#', '.#.#.#.', '..###..', '...#...', '#######'],
+  clock:           ['.#####.', '#..#..#', '#..#..#', '#..##.#', '#.....#', '#.....#', '.#####.'],
+};
+
+const ICON = 7;
+
+/** Fill an icon's dots with the layer's own fill, at x, y. */
+function drawIcon(layer, name, x, y, scale = 1) {
+  const rows = icons[name];
+  if (!rows) return false;
+  rows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] !== '.') layer.fillRect(x + c * scale, y + r * scale, scale, scale);
+    }
+  });
+  return true;
+}
+
+/**
+ * <dot-icon name="heart">: a small picture, seven dots square.
+ * Attributes: name, scale, label (said by screen readers; leave it out for
+ * an icon that only decorates).
+ */
+export class DotIcon extends DotPart {
+  static observedAttributes = ['name', 'scale', 'label'];
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      `<style>:host{display:inline-block;vertical-align:top;margin:0 calc(var(--dot,3px)*3) 0 0}${HOST}</style>`;
+  }
+
+  get #scale() {
+    return Math.max(1, Math.round(number(this.getAttribute('scale'), 1)));
+  }
+
+  layout() {
+    const side = `${ICON * this.#scale * this.pitch}px`;
+    this.style.width = side;
+    this.style.height = side;
+    const label = this.getAttribute('label');
+    if (label) {
+      this.setAttribute('role', 'img');
+      this.setAttribute('aria-label', label);
+      this.removeAttribute('aria-hidden');
+    } else {
+      this.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  paintDots({ over }) {
+    over.fillStyle = INK;
+    drawIcon(over, this.getAttribute('name'), 0, 0, this.#scale);
+  }
+}
+
+// ---- notices -----------------------------------------------------------------------
+
+/**
+ * <dot-alert>: a notice, with an icon beside its text.
+ * Attributes: kind (info, warning or ok), and those of <dot-text>.
+ */
+export class DotAlert extends DotText {
+  static observedAttributes = [...DotText.observedAttributes, 'kind'];
+
+  connectedCallback() {
+    this.setAttribute('role', this.getAttribute('kind') === 'warning' ? 'alert' : 'status');
+    super.connectedCallback();
+  }
+
+  get pad() {
+    return { left: 11, right: 0, top: 0, bottom: 0 };
+  }
+
+  paintDots(area) {
+    super.paintDots(area);
+    const icon = { warning: 'warning', ok: 'check' }[this.getAttribute('kind')] ?? 'info';
+    area.over.fillStyle = INK;
+    drawIcon(area.over, icon, 0, 0);
+  }
+}
+
+/** A box of text that floats over the page: the base of toasts and tips. */
+class DotFloat extends DotText {
+  get pad() {
+    return { left: 5, right: 5, top: 4, bottom: 4 };
+  }
+
+  paintDots(area) {
+    const { over, cols, rows } = area;
+    over.fillStyle = CLEAR;
+    over.fillRect(0, 0, cols, rows);
+    drawFrame(over, 0, 0, cols, rows);
+    for (const [x, y] of [[0, 0], [cols - 1, 0], [0, rows - 1], [cols - 1, rows - 1]]) {
+      over.clearRect(x, y, 1, 1);
+    }
+    super.paintDots(area);
+  }
+}
+
+/**
+ * <dot-toast>: a short message at the foot of the window that goes away by
+ * itself. Attributes: time (milliseconds, default 4000; 0 to stay).
+ * `page.toast('Saved')` makes one.
+ */
+export class DotToast extends DotFloat {
+  #timer = 0;
+
+  constructor() {
+    super();
+    const style = document.createElement('style');
+    style.textContent =
+      ':host{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--dot,3px)*10);margin:0;' +
+      'width:min(calc(var(--dot,3px)*150),calc(100vw - var(--dot,3px)*16));pointer-events:none}';
+    this.shadowRoot.append(style);
+  }
+
+  get dotLayer() {
+    return 2;
+  }
+
+  connectedCallback() {
+    this.setAttribute('role', 'status');
+    if (!this.hasAttribute('align')) this.setAttribute('align', 'center');
+    super.connectedCallback();
+    const time = number(this.getAttribute('time'), 4000);
+    if (time > 0) this.#timer = setTimeout(() => this.remove(), time);
+  }
+
+  disconnectedCallback() {
+    clearTimeout(this.#timer);
+    super.disconnectedCallback();
+  }
+}
+
+/** The tip the page shows for an element with a `tip` attribute. */
+export class DotTooltip extends DotFloat {
+  constructor() {
+    super();
+    const style = document.createElement('style');
+    style.textContent = ':host{position:fixed;left:0;top:0;margin:0;pointer-events:none}';
+    this.shadowRoot.append(style);
+  }
+
+  get dotLayer() {
+    return 3;
+  }
+
+  /** Show `text` beside `target`: above it if there is room, else below. */
+  point(target, text) {
+    const pitch = this.pitch;
+    const box = target.getBoundingClientRect();
+    const view = document.documentElement.clientWidth;
+    const chars = Math.min(printable(text).length, 36);
+    const width = Math.min((chars * GLYPH_ADVANCE + 10) * pitch, view - 8 * pitch);
+    this.style.width = `${width}px`;
+    this.textContent = text;
+    this.hidden = false;
+    this.layout();
+    const height = this.getBoundingClientRect().height;
+    const left = Math.min(view - width - 4 * pitch, Math.max(4 * pitch, box.left + box.width / 2 - width / 2));
+    const above = box.top - height - 3 * pitch;
+    this.style.left = `${left}px`;
+    this.style.top = `${above > 0 ? above : box.bottom + 3 * pitch}px`;
+    this.page?.invalidate();
+  }
+}
+
+// ---- page furniture ----------------------------------------------------------------
+
+/**
+ * <dot-header>: the bar at the top of a site. Attributes: heading (the
+ * site's name), href (where the name links to). Put the links inside it, as
+ * <dot-button>s. On a narrow screen they fold away behind a menu button.
+ */
+export class DotHeader extends DotPart {
+  static observedAttributes = ['heading', 'href', 'open'];
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      `<style>:host{display:block;position:relative;margin:0 0 calc(var(--dot,3px)*10)}${HOST}` +
+      '.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;' +
+      'gap:calc(var(--dot,3px)*5) calc(var(--dot,3px)*8);min-height:calc(var(--dot,3px)*20)}' +
+      '.name{flex:none;display:block;height:calc(var(--dot,3px)*18);overflow:hidden;color:transparent;font-size:1px}' +
+      '.links{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:calc(var(--dot,3px)*4)}' +
+      '::slotted(*){margin:0!important}' +
+      '.toggle{display:none;flex:none;width:calc(var(--dot,3px)*15);height:calc(var(--dot,3px)*15);' +
+      'margin:0;padding:0;border:0;opacity:0;cursor:pointer}' +
+      ':host([compact]) .toggle{display:block}' +
+      ':host([compact]) .links{display:none;order:3;flex-basis:100%;flex-direction:column;align-items:flex-start}' +
+      ':host([compact][open]) .links{display:flex}' +
+      '.foot{height:calc(var(--dot,3px)*6)}</style>' +
+      '<header><div class="bar"><a class="name"></a><nav class="links"><slot></slot></nav>' +
+      '<button class="toggle" type="button" aria-label="Menu" aria-expanded="false"></button></div>' +
+      '<div class="foot"></div></header>';
+    const toggle = this.shadowRoot.querySelector('.toggle');
+    toggle.addEventListener('click', () => this.toggleAttribute('open'));
+    // Choosing a link closes the menu.
+    this.addEventListener('click', (event) => {
+      if (event.target !== this && this.hasAttribute('open')) this.removeAttribute('open');
+    });
+    for (const type of ['focus', 'blur']) toggle.addEventListener(type, () => this.page?.invalidate());
+  }
+
+  attributeChangedCallback(name, before, after) {
+    const link = this.shadowRoot.querySelector('.name');
+    if (name === 'heading') link.textContent = after ?? '';
+    else if (name === 'href') {
+      if (after === null) link.removeAttribute('href');
+      else link.setAttribute('href', after);
+    } else {
+      this.shadowRoot.querySelector('.toggle').setAttribute('aria-expanded', String(after !== null));
+    }
+    super.attributeChangedCallback();
+  }
+
+  layout() {
+    const name = this.shadowRoot.querySelector('.name');
+    name.style.width = `${lineWidth(this.getAttribute('heading') ?? '', 2) * this.pitch}px`;
+    const compact = this.clientWidth > 0 && this.clientWidth < 560;
+    if (compact !== this.hasAttribute('compact')) this.toggleAttribute('compact', compact);
+    if (!compact && this.hasAttribute('open')) this.removeAttribute('open');
+  }
+
+  paintDots({ over, cols, rows, place }) {
+    const name = place(this.shadowRoot.querySelector('.name').getBoundingClientRect());
+    drawLine(over, this.getAttribute('heading') ?? '', name.x, name.y, 2);
+    over.fillStyle = INK;
+    over.fillRect(0, rows - 1, cols, 1); // the line under the bar
+    if (this.hasAttribute('compact')) {
+      const toggle = this.shadowRoot.querySelector('.toggle');
+      const box = place(toggle.getBoundingClientRect());
+      const open = this.hasAttribute('open');
+      over.fillStyle = CLEAR;
+      over.fillRect(box.x, box.y, 15, 15);
+      drawFrame(over, box.x, box.y, 15, 15, toggle.matches(':focus-visible') ? 2 : 1);
+      over.fillStyle = INK;
+      drawIcon(over, open ? 'cross' : 'menu', box.x + 4, box.y + 4);
+    }
+  }
+}
+
+/** <dot-footer>: the foot of a page, under a dotted line. */
+export class DotFooter extends DotPart {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<style>:host{display:block;margin:calc(var(--dot,3px)*16) 0 0;padding:calc(var(--dot,3px)*8) 0 0}' +
+      `${HOST}::slotted(:last-child){margin-bottom:0}</style><slot></slot>`;
+  }
+
+  connectedCallback() {
+    this.setAttribute('role', 'contentinfo');
+    super.connectedCallback();
+  }
+
+  paintDots({ over, cols }) {
+    over.fillStyle = INK;
+    for (let x = 0; x < cols; x += 2) over.fillRect(x, 0, 1, 1);
+  }
+}
+
+/**
+ * <dot-card>: a box with a picture across the top, a heading, and whatever
+ * you put inside. Attributes: src, alt, ratio, heading.
+ */
+export class DotCard extends DotPart {
+  static observedAttributes = ['src', 'alt', 'ratio', 'heading'];
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      `<style>:host{display:block;box-sizing:border-box;padding:var(--dot,3px);${SPACE_BELOW}}${HOST}` +
+      'dot-image{margin:0}.inner{padding:calc(var(--dot,3px)*5)}' +
+      'dot-heading{margin-bottom:calc(var(--dot,3px)*4)}::slotted(:last-child){margin-bottom:0}</style>' +
+      '<dot-image hidden></dot-image><div class="inner"><dot-heading level="3" hidden></dot-heading><slot></slot></div>';
+  }
+
+  attributeChangedCallback(name, before, after) {
+    const image = this.shadowRoot.querySelector('dot-image');
+    const heading = this.shadowRoot.querySelector('dot-heading');
+    if (name === 'heading') {
+      heading.textContent = after ?? '';
+      heading.hidden = !after;
+    } else {
+      if (after === null) image.removeAttribute(name);
+      else image.setAttribute(name, after);
+      if (name === 'src') image.hidden = !after;
+    }
+    super.attributeChangedCallback();
+  }
+
+  paintDots({ over, cols, rows }) {
+    drawFrame(over, 0, 0, cols, rows);
+    for (const [x, y] of [[0, 0], [cols - 1, 0], [0, rows - 1], [cols - 1, rows - 1]]) {
+      over.clearRect(x, y, 1, 1);
+    }
+  }
+}
+
+/**
+ * <dot-dialog>: a box over the page that must be answered before going on.
+ * Attributes: heading, open. show() and close() open and shut it; so do the
+ * Escape key and its close button. It sends `close`. Inside is a real
+ * <dialog>, which keeps the keyboard within it while it is open.
+ */
+export class DotDialog extends DotPart {
+  static observedAttributes = ['heading', 'open'];
+
+  #dialog = null;
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<style>:host{display:block}dialog{box-sizing:border-box;margin:auto;border:0;background:none;color:inherit;' +
+      'padding:calc(var(--dot,3px)*8);width:min(calc(var(--dot,3px)*170),calc(100vw - var(--dot,3px)*12));' +
+      'max-height:calc(100vh - var(--dot,3px)*12);overflow:auto}dialog::backdrop{background:none}' +
+      '.top{display:flex;justify-content:space-between;align-items:flex-start;gap:calc(var(--dot,3px)*6);' +
+      'min-height:calc(var(--dot,3px)*13);margin-bottom:calc(var(--dot,3px)*6)}' +
+      '.top dot-heading{flex:1;margin:0}' +
+      '.shut{flex:none;width:calc(var(--dot,3px)*13);height:calc(var(--dot,3px)*13);margin:0;padding:0;border:0;' +
+      'opacity:0;cursor:pointer}::slotted(:last-child){margin-bottom:0}</style>' +
+      '<dialog><div class="top"><dot-heading level="3"></dot-heading>' +
+      '<button class="shut" type="button" aria-label="Close"></button></div><slot></slot></dialog>';
+    this.#dialog = this.shadowRoot.querySelector('dialog');
+    this.shadowRoot.querySelector('.shut').addEventListener('click', () => this.close());
+    this.#dialog.addEventListener('close', () => {
+      if (this.hasAttribute('open')) this.removeAttribute('open');
+      this.dispatchEvent(new Event('close'));
+    });
+    for (const type of ['focusin', 'focusout']) this.#dialog.addEventListener(type, () => this.page?.invalidate());
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (this.hasAttribute('open') && !this.#dialog.open) this.#dialog.showModal();
+  }
+
+  attributeChangedCallback(name, before, after) {
+    if (name === 'heading') {
+      this.shadowRoot.querySelector('dot-heading').textContent = after ?? '';
+      this.#dialog.setAttribute('aria-label', after ?? '');
+    } else if (this.isConnected) {
+      if (after !== null && !this.#dialog.open) this.#dialog.showModal();
+      else if (after === null && this.#dialog.open) this.#dialog.close();
+      this.page?.reorder();
+    }
+    super.attributeChangedCallback();
+  }
+
+  /** Everything inside an open dialog is drawn over the rest of the page. */
+  get dotLayer() {
+    return this.hasAttribute('open') ? 1 : 0;
+  }
+
+  get open() {
+    return this.hasAttribute('open');
+  }
+
+  show() {
+    this.setAttribute('open', '');
+  }
+
+  close() {
+    this.removeAttribute('open');
+  }
+
+  /** While open it paints the whole window, to dim the page behind. */
+  dotBox() {
+    if (!this.#dialog.open) return null;
+    return new DOMRect(0, 0, document.documentElement.clientWidth, innerHeight);
+  }
+
+  paintDots({ over, cols, rows, place }) {
+    // Take out every other dot of the page behind.
+    const weave = makeCanvas(2, 2);
+    const g = weave.getContext('2d');
+    g.fillStyle = CLEAR;
+    g.fillRect(0, 0, 1, 1);
+    g.fillRect(1, 1, 1, 1);
+    over.fillStyle = over.createPattern(weave, 'repeat');
+    over.fillRect(0, 0, cols, rows);
+
+    const box = place(this.#dialog.getBoundingClientRect());
+    over.fillStyle = CLEAR;
+    over.fillRect(box.x - 2, box.y - 2, box.cols + 4, box.rows + 4);
+    drawFrame(over, box.x, box.y, box.cols, box.rows);
+    drawFrame(over, box.x + 2, box.y + 2, box.cols - 4, box.rows - 4, 2);
+
+    const shut = this.shadowRoot.querySelector('.shut');
+    const at = place(shut.getBoundingClientRect());
+    if (shut.matches(':focus-visible')) drawFrame(over, at.x, at.y, 13, 13, 2);
+    over.fillStyle = INK;
+    drawIcon(over, 'cross', at.x + 3, at.y + 3);
+  }
+}
+
 if (globalThis.customElements) {
   for (const [name, element] of [
     ['dot-page', DotPage], // first, so that it is ready when its parts join
@@ -2311,6 +2846,14 @@ if (globalThis.customElements) {
     ['dot-radio', DotRadio],
     ['dot-slider', DotSlider],
     ['dot-textarea', DotTextarea],
+    ['dot-icon', DotIcon],
+    ['dot-alert', DotAlert],
+    ['dot-toast', DotToast],
+    ['dot-tooltip', DotTooltip],
+    ['dot-header', DotHeader],
+    ['dot-footer', DotFooter],
+    ['dot-card', DotCard],
+    ['dot-dialog', DotDialog],
   ]) {
     if (!customElements.get(name)) customElements.define(name, element);
   }

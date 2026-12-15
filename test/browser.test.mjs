@@ -1016,7 +1016,7 @@ await test('dot-site: a site from JSON, with pages, actions and checks', async (
     await frames();
     const out = { types: blockTypes().includes('stamp') };
     out.start = [site.page, site.pages, document.title, root.getAttribute('theme'), root.pitch];
-    out.nav = [...root.querySelectorAll('nav dot-button')].map((b) => [b.textContent, b.getAttribute('href'), b.hasAttribute('current')]);
+    out.nav = [...root.querySelectorAll('dot-header dot-button')].map((b) => [b.textContent, b.getAttribute('href'), b.hasAttribute('current')]);
     out.safeText = [$('unsafe').textContent.startsWith('<img'), root.querySelectorAll('img').length];
     out.custom = root.querySelector('.stamp').textContent;
     out.link = [$('out').control.href, $('out').control.target, $('out').control.rel];
@@ -1031,10 +1031,10 @@ await test('dot-site: a site from JSON, with pages, actions and checks', async (
     out.action = [event, heard];
 
     // pages: a link changes the hash, and the hash changes the page
-    root.querySelectorAll('nav dot-button')[1].control.click();
+    root.querySelectorAll('dot-header dot-button')[1].control.click();
     await frames();
     out.second = [site.page, location.hash, root.querySelector('dot-heading').textContent, document.title];
-    out.navNow = [...root.querySelectorAll('nav dot-button')].map((b) => b.hasAttribute('current'));
+    out.navNow = [...root.querySelectorAll('dot-header dot-button')].map((b) => b.hasAttribute('current'));
     site.go('home');
     await frames();
     out.back = [site.page, location.hash];
@@ -1400,6 +1400,191 @@ await test('dot-ui: inline links, table, tabs, select, radio, slider and text ar
   assert.match(out.errors[1], /\(select\): "options" must be a list/);
   assert.match(out.errors[2], /\(tabs\)\.tabs\[0\]: "label" is needed/);
   assert.match(out.errors[3], /\(table\): "rows" must be a list of rows/);
+});
+
+await test('dot-ui: icons, alert, card, header, footer, dialog, toast and tips', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { dotSite } = await import('/src/dot-site.js');
+    const { icons } = await import('/src/dot-ui.js');
+    const frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    document.body.style.cssText = 'margin:0;background:#000';
+    document.body.innerHTML = `
+      <dot-page pitch="4" style="padding:40px;--dot-width:800px">
+        <dot-header id="head" heading="Site" href="#top">
+          <dot-button id="one" href="#one">One</dot-button>
+          <dot-button href="#two">Two</dot-button>
+        </dot-header>
+        <dot-icon id="heart" name="heart" label="Like"></dot-icon>
+        <dot-icon id="deco" name="star" scale="2"></dot-icon>
+        <dot-button id="iconOnly" icon="plus" label="Add"></dot-button>
+        <dot-button id="both" icon="check">Done</dot-button>
+        <dot-alert id="warn" kind="warning">Careful</dot-alert>
+        <dot-card id="card" heading="Card" src="/demo/assets/loch.svg" alt="Loch"><dot-text id="inCard">Inside</dot-text></dot-card>
+        <dot-text id="under" tip="A tip">Hover me</dot-text>
+        <dot-dialog id="dlg" heading="Sure?"><dot-text id="inDlg">Inside the dialog</dot-text><dot-button id="no">No</dot-button></dot-dialog>
+        <dot-footer id="foot"><dot-text>Foot</dot-text></dot-footer>
+      </dot-page>`;
+    const root = document.querySelector('dot-page');
+    const $ = (id) => document.getElementById(id);
+    await frames(5);
+    const dots = () => {
+      const doc = new DOMParser().parseFromString(root.screen.toSVG(), 'image/svg+xml');
+      const shift = new DOMMatrix(getComputedStyle(root.shadowRoot.querySelector('canvas')).transform);
+      return [...doc.querySelectorAll('circle')].map((c) => [Number(c.getAttribute('cx')) + shift.e, Number(c.getAttribute('cy')) + shift.f]);
+    };
+    const lit = (target, all = dots()) => {
+      const box = target instanceof Element ? target.getBoundingClientRect() : target;
+      return all.filter(([x, y]) => x > box.left && x < box.right && y > box.top && y < box.bottom).length;
+    };
+    const out = {};
+
+    // icons
+    const count = (name) => icons[name].join('').replace(/\./g, '').length;
+    out.icons = [Object.values(icons).every((rows) => rows.length === 7 && rows.every((row) => row.length === 7)), lit($('heart')) === count('heart'), lit($('deco')) === count('star') * 4];
+    out.iconLabels = [$('heart').getAttribute('role'), $('heart').getAttribute('aria-label'), $('deco').getAttribute('aria-hidden')];
+    out.buttons = [$('iconOnly').getBoundingClientRect().width / 4, $('iconOnly').control.getAttribute('aria-label'), $('both').getBoundingClientRect().width / 4];
+    out.alert = [$('warn').getAttribute('role'), lit($('warn')) > count('warning') + 40];
+
+    // header: wide, the links sit beside the name
+    const head = $('head');
+    const name = head.shadowRoot.querySelector('.name');
+    out.header = [head.hasAttribute('compact'), name.getAttribute('href'), name.textContent, $('one').getBoundingClientRect().top < name.getBoundingClientRect().bottom, lit(name) > 60];
+
+    // a card holds components in its own shadow root, and they still draw
+    await new Promise((done) => setTimeout(done, 300));
+    const card = $('card');
+    const picture = card.shadowRoot.querySelector('dot-image');
+    $('card').scrollIntoView();
+    await frames(4);
+    out.card = [picture.page === root, lit(picture) > 2000, card.shadowRoot.querySelector('dot-heading').textContent, lit($('inCard')) > 30];
+
+    // a tip shows for whatever is pointed at
+    $('under').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true }));
+    await frames(4);
+    const tip = root.shadowRoot.querySelector('dot-tooltip');
+    const tipBox = tip.getBoundingClientRect();
+    out.tip = [tip.textContent, tip.hidden, tipBox.bottom <= $('under').getBoundingClientRect().top, lit(tip) > 40, $('under').getAttribute('aria-description')];
+    $('under').dispatchEvent(new PointerEvent('pointerout', { bubbles: true, composed: true }));
+    out.tipGone = tip.hidden;
+
+    // a toast
+    const toast = root.toast('Saved', { time: 900 });
+    await frames(4);
+    out.toast = [toast.getAttribute('role'), lit(toast) > 60, innerHeight - toast.getBoundingClientRect().bottom];
+    await new Promise((done) => setTimeout(done, 1100));
+    out.toastGone = !toast.isConnected;
+
+    // a dialog: over everything, and the page behind loses half its dots
+    scrollTo(0, 0);
+    await frames(4);
+    const dialog = $('dlg');
+    const native = dialog.shadowRoot.querySelector('dialog');
+    const headBefore = lit(name);
+    out.shut = [dialog.open, native.open, $('inDlg').getBoundingClientRect().height];
+    dialog.show();
+    await frames(5);
+    const inner = native.getBoundingClientRect();
+    out.dialog = {
+      open: [dialog.open, native.open, native.matches(':modal')],
+      centred: Math.abs(inner.left + inner.width / 2 - innerWidth / 2) < 12,
+      text: lit($('inDlg')) > 80,
+      dimmed: lit(name) < headBefore * 0.7 && lit(name) > headBefore * 0.3,
+      label: native.getAttribute('aria-label'),
+    };
+    let closed = 0;
+    dialog.addEventListener('close', () => closed++);
+    dialog.shadowRoot.querySelector('.shut').click();
+    await frames(4);
+    out.closed = [dialog.open, native.open, closed, lit(name) === headBefore];
+
+    // narrow: the links fold behind a menu button
+    root.style.setProperty('--dot-width', '400px');
+    await frames(5);
+    const toggle = head.shadowRoot.querySelector('.toggle');
+    const folded = [head.hasAttribute('compact'), $('one').getBoundingClientRect().height];
+    toggle.click();
+    await frames(4);
+    const opened = [head.hasAttribute('open'), toggle.getAttribute('aria-expanded'), $('one').getBoundingClientRect().height > 0];
+    $('one').control.click();
+    await frames();
+    out.menu = [folded, opened, head.hasAttribute('open')];
+    out.footer = [$('foot').getAttribute('role')];
+    root.remove();
+    history.replaceState(null, '', location.pathname);
+
+    // from JSON: header and footer on every page, tips, toasts and dialogs
+    const site = dotSite(document.body, {
+      title: 'Shop',
+      nav: [{ text: 'Home', to: 'home' }, { icon: 'search', label: 'Search', to: 'find' }],
+      footer: [{ type: 'text', text: 'The foot' }],
+      pages: {
+        home: [
+          { type: 'card', heading: 'C', blocks: [{ type: 'alert', kind: 'ok', text: 'Fine' }] },
+          { type: 'icon', name: 'heart', tip: 'Like it' },
+          { type: 'button', text: 'Ask', show: 'ask', id: 'open' },
+          { type: 'button', text: 'Say', toast: 'Hello', id: 'say' },
+          { type: 'dialog', id: 'ask', heading: 'Sure?', blocks: [{ type: 'button', text: 'No', hide: 'ask', id: 'no' }] },
+        ],
+        find: [{ type: 'heading', text: 'Find' }],
+      },
+    }, { hash: false });
+    await frames();
+    const page = site.element;
+    const q = (id) => page.querySelector(`#${id}`);
+    const header = page.querySelector('dot-header');
+    q('open').control.click();
+    const opens = q('ask').open;
+    q('no').control.click();
+    q('say').control.click();
+    await frames();
+    out.json = {
+      header: [header.getAttribute('heading'), header.getAttribute('href'), header.querySelectorAll('dot-button').length, header.querySelector('dot-button[icon]').control.getAttribute('aria-label')],
+      footer: page.querySelector('dot-footer dot-text').textContent,
+      tip: page.querySelector('dot-icon').getAttribute('tip'),
+      dialog: [opens, q('ask').open],
+      toast: page.shadowRoot.querySelector('dot-toast')?.textContent,
+    };
+    site.go('find');
+    out.everyPage = [page.querySelectorAll('dot-header').length, page.querySelectorAll('dot-footer').length];
+    const fails = (block) => {
+      try {
+        dotSite(document.createElement('div'), { blocks: [block] }, { hash: false });
+        return 'no error';
+      } catch (error) {
+        return error.message;
+      }
+    };
+    out.errors = [fails({ type: 'button', icon: 'plus' }), fails({ type: 'dialog', heading: 'x' })];
+    return out;
+  });
+  assert.deepEqual(out.icons, [true, true, true], 'every icon is 7 by 7 and drawn dot for dot');
+  assert.deepEqual(out.iconLabels, ['img', 'Like', 'true']);
+  assert.deepEqual(out.buttons, [7 + 8 + 2, 'Add', 7 + 3 + 23 + 8 + 2]);
+  assert.deepEqual(out.alert, ['alert', true]);
+  assert.deepEqual(out.header, [false, '#top', 'Site', true, true]);
+  assert.deepEqual(out.card, [true, true, 'Card', true]);
+  assert.deepEqual(out.tip, ['A tip', false, true, true, 'A tip']);
+  assert.equal(out.tipGone, true);
+  assert.deepEqual(out.toast, ['status', true, 40]);
+  assert.equal(out.toastGone, true);
+  assert.deepEqual(out.shut, [false, false, 0]);
+  assert.deepEqual(out.dialog, { open: [true, true, true], centred: true, text: true, dimmed: true, label: 'Sure?' });
+  assert.deepEqual(out.closed, [false, false, 1, true]);
+  assert.deepEqual(out.menu, [[true, 0], [true, 'true', true], false], 'folds, opens, and shuts when a link is chosen');
+  assert.deepEqual(out.footer, ['contentinfo']);
+  assert.deepEqual(out.json, {
+    header: ['Shop', '#/home', 2, 'Search'],
+    footer: 'The foot',
+    tip: 'Like it',
+    dialog: [true, false],
+    toast: 'Hello',
+  });
+  assert.deepEqual(out.everyPage, [1, 1]);
+  assert.match(out.errors[0], /\(button\): "label" is needed/);
+  assert.match(out.errors[1], /\(dialog\): "id" is needed/);
 });
 
 await test('example site: built from one JSON file', async (page) => {

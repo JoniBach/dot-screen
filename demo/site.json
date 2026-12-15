@@ -96,6 +96,46 @@
         ]
       },
       {
+        "type": "row",
+        "blocks": [
+          {
+            "type": "card",
+            "src": "assets/loch.svg",
+            "alt": "The loch at sunset",
+            "heading": "Cards",
+            "ratio": "2/1",
+            "blocks": [
+              {
+                "type": "text",
+                "text": "A picture, a heading and anything else, in one box."
+              },
+              {
+                "type": "button",
+                "text": "Blocks",
+                "icon": "arrow-right",
+                "to": "blocks"
+              }
+            ]
+          },
+          {
+            "type": "card",
+            "heading": "Without a picture",
+            "blocks": [
+              {
+                "type": "text",
+                "text": "A card is just as happy with words alone."
+              },
+              {
+                "type": "button",
+                "text": "Forms",
+                "icon": "arrow-right",
+                "to": "forms"
+              }
+            ]
+          }
+        ]
+      },
+      {
         "type": "button",
         "text": "See the blocks",
         "to": "blocks"
@@ -365,6 +405,236 @@
       {
         "type": "heading",
         "level": 2,
+        "text": "Notices and layers"
+      },
+      {
+        "type": "alert",
+        "text": "An alert is a notice with an icon beside it."
+      },
+      {
+        "type": "alert",
+        "kind": "warning",
+        "text": "A warning is read out at once by screen readers."
+      },
+      {
+        "type": "alert",
+        "kind": "ok",
+        "text": "And one for good news."
+      },
+      {
+        "type": "button",
+        "text": "Open a dialog",
+        "show": "hello"
+      },
+      {
+        "type": "button",
+        "text": "Show a toast",
+        "toast": "Saved. This goes away by itself."
+      },
+      {
+        "type": "button",
+        "text": "Point at me",
+        "tip": "A tip appears when a block is pointed at or has the keyboard."
+      },
+      {
+        "type": "dialog",
+        "id": "hello",
+        "heading": "A dialog",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "The page behind is dimmed by taking out every other dot. Escape closes it, and the keyboard stays inside while it is open."
+          },
+          {
+            "type": "button",
+            "text": "Close",
+            "hide": "hello"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Icons"
+      },
+      {
+        "type": "row",
+        "gap": 4,
+        "blocks": [
+          {
+            "type": "icon",
+            "name": "home",
+            "scale": 2,
+            "label": "home",
+            "tip": "home"
+          },
+          {
+            "type": "icon",
+            "name": "search",
+            "scale": 2,
+            "label": "search",
+            "tip": "search"
+          },
+          {
+            "type": "icon",
+            "name": "user",
+            "scale": 2,
+            "label": "user",
+            "tip": "user"
+          },
+          {
+            "type": "icon",
+            "name": "mail",
+            "scale": 2,
+            "label": "mail",
+            "tip": "mail"
+          },
+          {
+            "type": "icon",
+            "name": "heart",
+            "scale": 2,
+            "label": "heart",
+            "tip": "heart"
+          },
+          {
+            "type": "icon",
+            "name": "star",
+            "scale": 2,
+            "label": "star",
+            "tip": "star"
+          },
+          {
+            "type": "icon",
+            "name": "check",
+            "scale": 2,
+            "label": "check",
+            "tip": "check"
+          },
+          {
+            "type": "icon",
+            "name": "cross",
+            "scale": 2,
+            "label": "cross",
+            "tip": "cross"
+          },
+          {
+            "type": "icon",
+            "name": "plus",
+            "scale": 2,
+            "label": "plus",
+            "tip": "plus"
+          },
+          {
+            "type": "icon",
+            "name": "minus",
+            "scale": 2,
+            "label": "minus",
+            "tip": "minus"
+          },
+          {
+            "type": "icon",
+            "name": "play",
+            "scale": 2,
+            "label": "play",
+            "tip": "play"
+          },
+          {
+            "type": "icon",
+            "name": "pause",
+            "scale": 2,
+            "label": "pause",
+            "tip": "pause"
+          },
+          {
+            "type": "icon",
+            "name": "clock",
+            "scale": 2,
+            "label": "clock",
+            "tip": "clock"
+          },
+          {
+            "type": "icon",
+            "name": "info",
+            "scale": 2,
+            "label": "info",
+            "tip": "info"
+          },
+          {
+            "type": "icon",
+            "name": "warning",
+            "scale": 2,
+            "label": "warning",
+            "tip": "warning"
+          },
+          {
+            "type": "icon",
+            "name": "download",
+            "scale": 2,
+            "label": "download",
+            "tip": "download"
+          },
+          {
+            "type": "icon",
+            "name": "external",
+            "scale": 2,
+            "label": "external",
+            "tip": "external"
+          },
+          {
+            "type": "icon",
+            "name": "menu",
+            "scale": 2,
+            "label": "menu",
+            "tip": "menu"
+          },
+          {
+            "type": "icon",
+            "name": "arrow-left",
+            "scale": 2,
+            "label": "arrow-left",
+            "tip": "arrow-left"
+          },
+          {
+            "type": "icon",
+            "name": "arrow-right",
+            "scale": 2,
+            "label": "arrow-right",
+            "tip": "arrow-right"
+          },
+          {
+            "type": "icon",
+            "name": "arrow-up",
+            "scale": 2,
+            "label": "arrow-up",
+            "tip": "arrow-up"
+          },
+          {
+            "type": "icon",
+            "name": "arrow-down",
+            "scale": 2,
+            "label": "arrow-down",
+            "tip": "arrow-down"
+          }
+        ]
+      },
+      {
+        "type": "button",
+        "icon": "heart",
+        "label": "Like",
+        "tip": "A button can be an icon alone"
+      },
+      {
+        "type": "button",
+        "text": "Download",
+        "icon": "download"
+      },
+      {
+        "type": "rule",
+        "dashed": true
+      },
+      {
+        "type": "heading",
+        "level": 2,
         "text": "Your own blocks"
       },
       {
@@ -527,5 +797,11 @@
         ]
       }
     ]
-  }
+  },
+  "footer": [
+    {
+      "type": "text",
+      "text": "Made of dots with [dot-screen](https://github.com/JoniBach/dot-screen). This footer is on every page."
+    }
+  ]
 }

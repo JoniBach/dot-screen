@@ -21,9 +21,7 @@
 import './dot-ui.js';
 
 const STYLE_ID = 'dot-site-style';
-const STYLE =
-  'dot-row.dot-nav{--gap:4;margin-bottom:calc(var(--dot,3px)*12)}' +
-  'dot-page [hidden]{display:none!important}';
+const STYLE = 'dot-page [hidden]{display:none!important}';
 
 const blocks = new Map();
 const SAFE_LINKS = new Set(['http:', 'https:', 'mailto:', 'tel:']);
@@ -154,8 +152,12 @@ defineBlock('image', (block, { path }) => {
 
 defineBlock('button', (block, { path, site }) => {
   const element = document.createElement('dot-button');
-  element.textContent = need(block, 'text', 'string', path);
-  settings(element, block, ['scale', 'disabled']);
+  if (block.icon === undefined || block.text !== undefined) {
+    element.textContent = need(block, 'text', 'string', path);
+  } else {
+    need(block, 'label', 'string', path); // a button that is only an icon must say what it is
+  }
+  settings(element, block, ['scale', 'disabled', 'icon', 'label']);
   if (block.to !== undefined) {
     const name = need(block, 'to', 'string', path);
     if (!site.pages.includes(name)) {
@@ -167,7 +169,7 @@ defineBlock('button', (block, { path, site }) => {
     element.setAttribute('href', safeUrl(block.href, SAFE_LINKS, path, 'href'));
     if (block.newTab) element.setAttribute('target', '_blank');
   }
-  for (const verb of ['show', 'hide', 'toggle']) {
+  for (const verb of ['show', 'hide', 'toggle', 'toast']) {
     if (block[verb] !== undefined) need(block, verb, 'string', path);
   }
   if (block.action !== undefined) need(block, 'action', 'string', path);
@@ -340,6 +342,38 @@ defineBlock('textarea', (block, { path }) => {
   ]);
 });
 
+defineBlock('icon', (block, { path }) => {
+  need(block, 'name', 'string', path);
+  return settings(document.createElement('dot-icon'), block, ['name', 'scale', 'label']);
+});
+
+defineBlock('alert', (block, { path }) => {
+  const element = document.createElement('dot-alert');
+  inline(element, need(block, 'text', 'string', path), path);
+  return settings(element, block, ['kind', 'scale']);
+});
+
+defineBlock('card', (block, { build, path }) => {
+  const element = document.createElement('dot-card');
+  if (block.src !== undefined) element.setAttribute('src', safeUrl(block.src, SAFE_MEDIA, path, 'src'));
+  settings(element, block, ['alt', 'ratio', 'heading']);
+  element.append(build(block.blocks ?? [], `${path}.blocks`));
+  return element;
+});
+
+defineBlock('dialog', (block, { build, path }) => {
+  need(block, 'id', 'string', path); // a button opens it by its id
+  const element = settings(document.createElement('dot-dialog'), block, ['heading', 'open']);
+  element.append(build(block.blocks ?? [], `${path}.blocks`));
+  return element;
+});
+
+defineBlock('footer', (block, { build, path }) => {
+  const element = document.createElement('dot-footer');
+  element.append(build(block.blocks ?? [], `${path}.blocks`));
+  return element;
+});
+
 // ---- the site -------------------------------------------------------------------
 
 /**
@@ -406,6 +440,7 @@ export function dotSite(target, json, options = {}) {
       if (element instanceof Element) {
         if (block.id !== undefined) element.id = String(block.id);
         if (block.hidden) element.hidden = true;
+        if (block.tip !== undefined) element.setAttribute('tip', String(block.tip));
       }
       fragment.append(element);
     });
@@ -417,8 +452,16 @@ export function dotSite(target, json, options = {}) {
     for (const verb of ['show', 'hide', 'toggle']) {
       if (block[verb] === undefined) continue;
       const other = root.querySelector(`#${CSS.escape(block[verb])}`);
-      if (other) other.hidden = verb === 'toggle' ? !other.hidden : verb === 'hide';
+      if (!other) continue;
+      if (other.localName === 'dot-dialog') {
+        // A dialog is opened and closed, not hidden.
+        if (verb === 'hide' || (verb === 'toggle' && other.open)) other.close();
+        else other.show();
+      } else {
+        other.hidden = verb === 'toggle' ? !other.hidden : verb === 'hide';
+      }
     }
+    if (block.toast !== undefined) root.toast(block.toast);
     if (block.action !== undefined) {
       // What the fields on the page hold now, by name.
       const values = {};
@@ -436,17 +479,24 @@ export function dotSite(target, json, options = {}) {
     current = name;
     const content = document.createDocumentFragment();
     if (Array.isArray(data.nav) && data.nav.length) {
-      const nav = document.createElement('nav');
-      const row = document.createElement('dot-row');
-      row.className = 'dot-nav';
-      row.append(build(data.nav.map((item) => ({ type: 'button', ...item })), 'nav'));
-      nav.append(row);
-      for (const button of nav.querySelectorAll('dot-button')) {
+      // The site's name and its links, which fold into a menu on a phone.
+      const header = document.createElement('dot-header');
+      if (data.title) header.setAttribute('heading', data.title);
+      if (data.start in pages || site.pages.length) {
+        header.setAttribute('href', `#/${data.start in pages ? data.start : site.pages[0]}`);
+      }
+      header.append(build(data.nav.map((item) => ({ type: 'button', ...item })), 'nav'));
+      for (const button of header.querySelectorAll('dot-button')) {
         if (button.dataset.page === name) button.setAttribute('current', '');
       }
-      content.append(nav);
+      content.append(header);
     }
     content.append(build(pages[name], pathOf(name)));
+    if (Array.isArray(data.footer) && data.footer.length) {
+      const footer = document.createElement('dot-footer');
+      footer.append(build(data.footer, 'footer'));
+      content.append(footer);
+    }
     root.replaceChildren(content);
     if (data.title) document.title = site.pages.length > 1 ? `${data.title}: ${name}` : data.title;
     root.dispatchEvent(new CustomEvent('dot-page-change', { detail: { page: name, site }, bubbles: true }));
@@ -517,6 +567,7 @@ export function dotSite(target, json, options = {}) {
     // the start and not when someone first opens that page.
     for (const name of Object.keys(pages)) build(pages[name], pathOf(name));
     if (Array.isArray(next.nav)) build(next.nav.map((item) => ({ type: 'button', ...item })), 'nav');
+    if (Array.isArray(next.footer)) build(next.footer, 'footer');
 
     const start = (useHash && fromHash()) || (current in pages ? current : null) || next.start;
     render(start in pages ? start : Object.keys(pages)[0]);

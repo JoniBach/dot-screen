@@ -27,14 +27,18 @@ export interface Block {
   type: string;
   id?: string;
   hidden?: boolean;
+  /** A short tip shown when the block is pointed at or focused. */
+  tip?: string;
   [setting: string]: unknown;
 }
 
 export interface SiteJson {
   title?: string;
   theme?: SiteTheme;
-  /** Buttons shown at the top of every page. */
+  /** Links shown in the header of every page, beside the title. */
   nav?: Array<Omit<Block, 'type'>>;
+  /** Blocks shown at the foot of every page. */
+  footer?: Block[];
   /** The page shown first. Default: the first one. */
   start?: string;
   pages?: Record<string, Block[]>;

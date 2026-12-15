@@ -90,10 +90,21 @@
     },
     "nav": {
       "type": "array",
-      "description": "Buttons shown at the top of every page.",
+      "description": "Links shown in the header of every page, beside the title. They fold into a menu on a phone.",
       "items": {
         "type": "object",
         "properties": {
+          "type": {
+            "const": "button"
+          },
+          "id": {
+            "type": "string",
+            "description": "A name for the block, so that a button can show or hide it."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Start hidden."
+          },
           "text": {
             "type": "string",
             "description": "The label."
@@ -112,11 +123,11 @@
           },
           "show": {
             "type": "string",
-            "description": "The id of a block to show."
+            "description": "The id of a block to show, or a dialog to open."
           },
           "hide": {
             "type": "string",
-            "description": "The id of a block to hide."
+            "description": "The id of a block to hide, or a dialog to close."
           },
           "toggle": {
             "type": "string",
@@ -124,7 +135,7 @@
           },
           "action": {
             "type": "string",
-            "description": "A name sent to your script in a dot-action event."
+            "description": "A name sent to your script in a dot-action event, with the values of the fields on the page."
           },
           "scale": {
             "type": "integer",
@@ -132,12 +143,67 @@
           },
           "disabled": {
             "type": "boolean"
+          },
+          "tip": {
+            "type": "string",
+            "description": "A short tip shown when the block is pointed at or focused."
+          },
+          "icon": {
+            "type": "string",
+            "examples": [
+              "arrow-right",
+              "arrow-left",
+              "arrow-up",
+              "arrow-down",
+              "chevron-right",
+              "chevron-left",
+              "chevron-down",
+              "chevron-up",
+              "check",
+              "cross",
+              "plus",
+              "minus",
+              "menu",
+              "search",
+              "heart",
+              "star",
+              "home",
+              "user",
+              "mail",
+              "info",
+              "warning",
+              "play",
+              "pause",
+              "external",
+              "download",
+              "clock"
+            ],
+            "description": "An icon before the label, or alone."
+          },
+          "label": {
+            "type": "string",
+            "description": "Said by screen readers, for a button that is only an icon."
+          },
+          "toast": {
+            "type": "string",
+            "description": "A short message to show at the foot of the window."
           }
         },
-        "required": [
-          "text"
-        ],
-        "additionalProperties": false
+        "required": [],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "text"
+            ]
+          },
+          {
+            "required": [
+              "icon",
+              "label"
+            ]
+          }
+        ]
       }
     },
     "start": {
@@ -161,6 +227,13 @@
         "$ref": "#/$defs/block"
       },
       "description": "For a site of one page, in place of pages."
+    },
+    "footer": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/block"
+      },
+      "description": "Blocks shown at the foot of every page."
     }
   },
   "anyOf": [
@@ -249,6 +322,21 @@
           "$ref": "#/$defs/textarea"
         },
         {
+          "$ref": "#/$defs/icon"
+        },
+        {
+          "$ref": "#/$defs/alert"
+        },
+        {
+          "$ref": "#/$defs/card"
+        },
+        {
+          "$ref": "#/$defs/dialog"
+        },
+        {
+          "$ref": "#/$defs/footer"
+        },
+        {
           "$ref": "#/$defs/custom"
         }
       ]
@@ -297,6 +385,10 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 6
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -355,6 +447,10 @@
         "margin": {
           "type": "integer",
           "minimum": 0
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -395,6 +491,10 @@
             "cover",
             "contain"
           ]
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -436,11 +536,11 @@
         },
         "show": {
           "type": "string",
-          "description": "The id of a block to show."
+          "description": "The id of a block to show, or a dialog to open."
         },
         "hide": {
           "type": "string",
-          "description": "The id of a block to hide."
+          "description": "The id of a block to hide, or a dialog to close."
         },
         "toggle": {
           "type": "string",
@@ -456,13 +556,69 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "icon": {
+          "type": "string",
+          "examples": [
+            "arrow-right",
+            "arrow-left",
+            "arrow-up",
+            "arrow-down",
+            "chevron-right",
+            "chevron-left",
+            "chevron-down",
+            "chevron-up",
+            "check",
+            "cross",
+            "plus",
+            "minus",
+            "menu",
+            "search",
+            "heart",
+            "star",
+            "home",
+            "user",
+            "mail",
+            "info",
+            "warning",
+            "play",
+            "pause",
+            "external",
+            "download",
+            "clock"
+          ],
+          "description": "An icon before the label, or alone."
+        },
+        "label": {
+          "type": "string",
+          "description": "Said by screen readers, for a button that is only an icon."
+        },
+        "toast": {
+          "type": "string",
+          "description": "A short message to show at the foot of the window."
         }
       },
       "required": [
-        "type",
-        "text"
+        "type"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "text"
+          ]
+        },
+        {
+          "required": [
+            "icon",
+            "label"
+          ]
+        }
+      ]
     },
     "rule": {
       "type": "object",
@@ -485,6 +641,10 @@
         "weight": {
           "type": "integer",
           "minimum": 1
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -515,6 +675,10 @@
           "items": {
             "$ref": "#/$defs/block"
           }
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -546,6 +710,10 @@
         "gap": {
           "type": "number",
           "description": "Dots between the blocks. Default 8."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -571,6 +739,10 @@
         "size": {
           "type": "number",
           "description": "Height in dots. Default 8."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -608,7 +780,12 @@
               "select",
               "radio",
               "slider",
-              "textarea"
+              "textarea",
+              "icon",
+              "alert",
+              "card",
+              "dialog",
+              "footer"
             ]
           }
         }
@@ -652,6 +829,10 @@
             "cover",
             "contain"
           ]
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -688,6 +869,10 @@
         },
         "cursor": {
           "type": "boolean"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -725,6 +910,10 @@
         "scale": {
           "type": "integer",
           "minimum": 1
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -750,6 +939,10 @@
         },
         "text": {
           "type": "string"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -802,6 +995,10 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -841,6 +1038,10 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -872,6 +1073,10 @@
         "max": {
           "type": "number",
           "description": "Default 100."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -906,6 +1111,10 @@
           "items": {
             "$ref": "#/$defs/block"
           }
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -954,6 +1163,10 @@
         },
         "ratio": {
           "type": "string"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -995,6 +1208,10 @@
               ]
             }
           }
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -1043,6 +1260,10 @@
         "selected": {
           "type": "integer",
           "minimum": 0
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -1113,6 +1334,10 @@
         },
         "value": {
           "type": "string"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -1184,6 +1409,10 @@
         },
         "value": {
           "type": "string"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -1229,6 +1458,10 @@
         },
         "value": {
           "type": "number"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
@@ -1275,11 +1508,232 @@
         },
         "required": {
           "type": "boolean"
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
         }
       },
       "required": [
         "type",
         "name"
+      ],
+      "additionalProperties": false
+    },
+    "icon": {
+      "type": "object",
+      "description": "A small picture, seven dots square.",
+      "properties": {
+        "type": {
+          "const": "icon"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "name": {
+          "type": "string",
+          "examples": [
+            "arrow-right",
+            "arrow-left",
+            "arrow-up",
+            "arrow-down",
+            "chevron-right",
+            "chevron-left",
+            "chevron-down",
+            "chevron-up",
+            "check",
+            "cross",
+            "plus",
+            "minus",
+            "menu",
+            "search",
+            "heart",
+            "star",
+            "home",
+            "user",
+            "mail",
+            "info",
+            "warning",
+            "play",
+            "pause",
+            "external",
+            "download",
+            "clock"
+          ]
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "label": {
+          "type": "string",
+          "description": "Said by screen readers. Leave out for decoration."
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "alert": {
+      "type": "object",
+      "description": "A notice with an icon beside it.",
+      "properties": {
+        "type": {
+          "const": "alert"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "text": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "info",
+            "warning",
+            "ok"
+          ]
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "card": {
+      "type": "object",
+      "description": "A box with a picture across the top, a heading and blocks.",
+      "properties": {
+        "type": {
+          "const": "card"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "src": {
+          "type": "string"
+        },
+        "alt": {
+          "type": "string"
+        },
+        "ratio": {
+          "type": "string"
+        },
+        "heading": {
+          "type": "string"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "dialog": {
+      "type": "object",
+      "description": "A box over the page. A button opens it with show and its id.",
+      "properties": {
+        "type": {
+          "const": "dialog"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "heading": {
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "footer": {
+      "type": "object",
+      "description": "The foot of a page, under a dotted line.",
+      "properties": {
+        "type": {
+          "const": "footer"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "type"
       ],
       "additionalProperties": false
     }

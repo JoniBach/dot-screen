@@ -19,6 +19,8 @@ export interface DotArea {
   rows: number;
   now: number;
   pitch: number;
+  /** Where another box (something inside the component) is, in its dots. */
+  place(box: DOMRect): { x: number; y: number; cols: number; rows: number };
 }
 
 /**
@@ -33,6 +35,10 @@ export class DotPage extends HTMLElement {
   unregister(part: DotPart): void;
   /** Ask for the page to be drawn again on the next frame. */
   invalidate(): void;
+  /** Work out again what is drawn over what. */
+  reorder(): void;
+  /** Show a short message at the foot of the window. */
+  toast(text: string, options?: { time?: number }): DotToast;
 }
 
 /** The base for components: extend it to make your own. */
@@ -45,6 +51,10 @@ export class DotPart extends HTMLElement {
   /** Set the element's own size from its content. */
   layout(): void;
   paintDots(area: DotArea): void;
+  /** Optional: 1 or more to be drawn over the rest of the page. */
+  readonly dotLayer?: number;
+  /** Optional: the box to paint in, when it is not the element's own. */
+  dotBox?(): DOMRect | null;
 }
 
 /** <dot-text>. Attributes: scale, align, speed, cursor, backdrop, margin. */
@@ -58,7 +68,7 @@ export class DotHeading extends DotText {
 }
 /** <dot-image>. Attributes: src, alt, ratio, fit. */
 export class DotImage extends DotPart {}
-/** <dot-button>. Attributes: href, target, scale, current, disabled. */
+/** <dot-button>. Attributes: href, target, scale, current, disabled, icon, label. */
 export class DotButton extends DotPart {
   readonly control: HTMLAnchorElement | HTMLButtonElement | null;
 }
@@ -139,6 +149,31 @@ export class DotTextarea extends DotField {
   readonly control: HTMLTextAreaElement;
 }
 
+/** The icons by name: seven strings of seven characters each. Add your own. */
+export const icons: Record<string, string[]>;
+/** <dot-icon>. Attributes: name, scale, label. */
+export class DotIcon extends DotPart {}
+/** <dot-alert>. Attributes: kind (info, warning, ok), and those of <dot-text>. */
+export class DotAlert extends DotText {}
+/** <dot-toast>. Attributes: time (ms). `page.toast(text)` makes one. */
+export class DotToast extends DotText {}
+/** The tip the page shows for an element with a `tip` attribute. */
+export class DotTooltip extends DotText {
+  point(target: Element, text: string): void;
+}
+/** <dot-header>. Attributes: heading, href, open. Links go inside. */
+export class DotHeader extends DotPart {}
+/** <dot-footer>. */
+export class DotFooter extends DotPart {}
+/** <dot-card>. Attributes: src, alt, ratio, heading. */
+export class DotCard extends DotPart {}
+/** <dot-dialog>. Attributes: heading, open. Sends `close`. */
+export class DotDialog extends DotPart {
+  readonly open: boolean;
+  show(): void;
+  close(): void;
+}
+
 declare global {
   interface HTMLElementTagNameMap {
     'dot-page': DotPage;
@@ -166,5 +201,13 @@ declare global {
     'dot-radio': DotRadio;
     'dot-slider': DotSlider;
     'dot-textarea': DotTextarea;
+    'dot-icon': DotIcon;
+    'dot-alert': DotAlert;
+    'dot-toast': DotToast;
+    'dot-tooltip': DotTooltip;
+    'dot-header': DotHeader;
+    'dot-footer': DotFooter;
+    'dot-card': DotCard;
+    'dot-dialog': DotDialog;
   }
 }
