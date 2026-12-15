@@ -337,6 +337,39 @@
           "$ref": "#/$defs/footer"
         },
         {
+          "$ref": "#/$defs/grid"
+        },
+        {
+          "$ref": "#/$defs/code"
+        },
+        {
+          "$ref": "#/$defs/ticker"
+        },
+        {
+          "$ref": "#/$defs/avatar"
+        },
+        {
+          "$ref": "#/$defs/skeleton"
+        },
+        {
+          "$ref": "#/$defs/stat"
+        },
+        {
+          "$ref": "#/$defs/countdown"
+        },
+        {
+          "$ref": "#/$defs/breadcrumb"
+        },
+        {
+          "$ref": "#/$defs/pagination"
+        },
+        {
+          "$ref": "#/$defs/carousel"
+        },
+        {
+          "$ref": "#/$defs/menu"
+        },
+        {
           "$ref": "#/$defs/custom"
         }
       ]
@@ -785,7 +818,18 @@
               "alert",
               "card",
               "dialog",
-              "footer"
+              "footer",
+              "grid",
+              "code",
+              "ticker",
+              "avatar",
+              "skeleton",
+              "stat",
+              "countdown",
+              "breadcrumb",
+              "pagination",
+              "carousel",
+              "menu"
             ]
           }
         }
@@ -1734,6 +1778,524 @@
       },
       "required": [
         "type"
+      ],
+      "additionalProperties": false
+    },
+    "grid": {
+      "type": "object",
+      "description": "Blocks in equal columns, as many as fit.",
+      "properties": {
+        "type": {
+          "const": "grid"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "min": {
+          "type": "number",
+          "description": "Dots a column needs. Default 70."
+        },
+        "gap": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "code": {
+      "type": "object",
+      "description": "Text kept line for line, in a dotted box.",
+      "properties": {
+        "type": {
+          "const": "code"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "ticker": {
+      "type": "object",
+      "description": "A line of text that travels across.",
+      "properties": {
+        "type": {
+          "const": "ticker"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "text": {
+          "type": "string"
+        },
+        "speed": {
+          "type": "number",
+          "description": "Dots a second. Default 24."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "avatar": {
+      "type": "object",
+      "description": "A person, as a round picture or initials.",
+      "properties": {
+        "type": {
+          "const": "avatar"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "src": {
+          "type": "string"
+        },
+        "alt": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "For the initials, when there is no picture."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 9,
+          "description": "Dots across. Default 24."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "skeleton": {
+      "type": "object",
+      "description": "A grey stand-in while something loads.",
+      "properties": {
+        "type": {
+          "const": "skeleton"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ratio": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "stat": {
+      "type": "object",
+      "description": "A large figure with a small label.",
+      "properties": {
+        "type": {
+          "const": "stat"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "value": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "value",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "countdown": {
+      "type": "object",
+      "description": "The time left until a moment.",
+      "properties": {
+        "type": {
+          "const": "countdown"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "to": {
+          "type": "string",
+          "description": "A date and time, as 2027-01-01T00:00:00Z."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "type",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "breadcrumb": {
+      "type": "object",
+      "description": "A trail of links to where the page is.",
+      "properties": {
+        "type": {
+          "const": "breadcrumb"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "href": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "pagination": {
+      "type": "object",
+      "description": "The way through a run of pages.",
+      "properties": {
+        "type": {
+          "const": "pagination"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "name": {
+          "type": "string"
+        },
+        "pages": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "action": {
+          "type": "string",
+          "description": "A name sent to your script when the page changes."
+        }
+      },
+      "required": [
+        "type",
+        "pages"
+      ],
+      "additionalProperties": false
+    },
+    "carousel": {
+      "type": "object",
+      "description": "Blocks shown one at a time.",
+      "properties": {
+        "type": {
+          "const": "carousel"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "auto": {
+          "type": "number",
+          "description": "Milliseconds between slides."
+        },
+        "selected": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "menu": {
+      "type": "object",
+      "description": "A button that drops a list of choices.",
+      "properties": {
+        "type": {
+          "const": "menu"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "label": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "A name for the block, so that a button can show or hide it."
+              },
+              "hidden": {
+                "type": "boolean",
+                "description": "Start hidden."
+              },
+              "text": {
+                "type": "string",
+                "description": "The label."
+              },
+              "to": {
+                "type": "string",
+                "description": "The name of a page to go to."
+              },
+              "href": {
+                "type": "string",
+                "description": "A web address to open (http, https, mailto or tel)."
+              },
+              "newTab": {
+                "type": "boolean",
+                "description": "Open href in a new tab."
+              },
+              "show": {
+                "type": "string",
+                "description": "The id of a block to show, or a dialog to open."
+              },
+              "hide": {
+                "type": "string",
+                "description": "The id of a block to hide, or a dialog to close."
+              },
+              "toggle": {
+                "type": "string",
+                "description": "The id of a block to show or hide in turn."
+              },
+              "action": {
+                "type": "string",
+                "description": "A name sent to your script in a dot-action event, with the values of the fields on the page."
+              },
+              "scale": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "tip": {
+                "type": "string",
+                "description": "A short tip shown when the block is pointed at or focused."
+              },
+              "icon": {
+                "type": "string",
+                "examples": [
+                  "arrow-right",
+                  "arrow-left",
+                  "arrow-up",
+                  "arrow-down",
+                  "chevron-right",
+                  "chevron-left",
+                  "chevron-down",
+                  "chevron-up",
+                  "check",
+                  "cross",
+                  "plus",
+                  "minus",
+                  "menu",
+                  "search",
+                  "heart",
+                  "star",
+                  "home",
+                  "user",
+                  "mail",
+                  "info",
+                  "warning",
+                  "play",
+                  "pause",
+                  "external",
+                  "download",
+                  "clock"
+                ],
+                "description": "An icon before the label, or alone."
+              },
+              "label": {
+                "type": "string",
+                "description": "Said by screen readers, for a button that is only an icon."
+              },
+              "toast": {
+                "type": "string",
+                "description": "A short message to show at the foot of the window."
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "text"
+                ]
+              },
+              {
+                "required": [
+                  "icon",
+                  "label"
+                ]
+              }
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "type",
+        "label",
+        "items"
       ],
       "additionalProperties": false
     }

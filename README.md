@@ -429,6 +429,17 @@ with it.
 | `<dot-footer>` | | the foot of a page, under a dotted line |
 | `<dot-dialog>` | `heading`, `open` | a box over the page, which dims by losing every other dot; `show()`, `close()`, the Escape key and its own button work it |
 | `<dot-toast>` | `time` | a short message at the foot of the window that goes away; `page.toast('Saved')` makes one |
+| `<dot-grid>` | `min`, `gap` | its children in equal columns, as many as fit |
+| `<dot-code>` | | text kept line for line, in a dotted box |
+| `<dot-ticker>` | `speed`, `scale` | one line of text that travels across; it stands still if the device asks for less motion |
+| `<dot-avatar>` | `src`, `alt`, `name`, `size` | a person, as a round picture or their initials |
+| `<dot-skeleton>` | `lines`, `ratio` | a grey stand-in while something loads |
+| `<dot-stat>` | `value`, `label` | a large figure with a small label |
+| `<dot-countdown>` | `to`, `scale` | the time left until a moment; sends `done` |
+| `<dot-breadcrumb>` | | a trail of links: `<a>` elements for the steps, a `<span>` for the page |
+| `<dot-pagination>` | `page`, `pages`, `name` | the way through a run of pages; sends `change` |
+| `<dot-carousel>` | `selected`, `auto` | its children one at a time, with buttons, marks and swiping |
+| `<dot-menu>` | `label` | a button that drops a list of `<dot-button>`s |
 
 Any component can have a `tip` attribute: a short note the page shows beside
 it when it is pointed at or has the keyboard. A `<dot-button>` takes an `icon`
@@ -536,6 +547,17 @@ Each block becomes one component, so JSON and HTML can do the same things.
 | `card` | `src`, `alt`, `ratio`, `heading`, `blocks` |
 | `dialog` | `id`, `heading`, `blocks` |
 | `footer` | `blocks` |
+| `grid` | `blocks`, `min`, `gap` |
+| `code` | `text` |
+| `ticker` | `text`, `speed`, `scale` |
+| `avatar` | `src`, `alt`, `name`, `size` |
+| `skeleton` | `lines`, `ratio` |
+| `stat` | `value`, `label` |
+| `countdown` | `to` (as `2027-01-01T00:00:00Z`), `scale` |
+| `breadcrumb` | `items`: a list of `{ text, to }` or `{ text, href }`; the last has only `text` |
+| `pagination` | `name`, `pages`, `page`, `action` (sent when the page changes) |
+| `carousel` | `blocks`, `auto`, `selected` |
+| `menu` | `label`, `items` (a list of buttons) |
 
 `options` is a list of texts, or of `{ "value", "text" }`. In the `text` of a
 heading, text or quote, `[words](address)` is a link and `*words*` is emphasis:
@@ -598,7 +620,7 @@ defineBlock('clock', () => {
 // in the JSON: { "type": "clock" }
 ```
 
-`demo/site.html` and `demo/site.json` are a four-page example using both.
+`demo/site.html` and `demo/site.json` are a five-page example using both.
 
 ### Limits of this first version
 

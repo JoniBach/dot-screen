@@ -1587,6 +1587,170 @@ await test('dot-ui: icons, alert, card, header, footer, dialog, toast and tips',
   assert.match(out.errors[1], /\(dialog\): "id" is needed/);
 });
 
+await test('dot-ui: code, ticker, avatar, stat, countdown, breadcrumb, pagination, carousel, menu, grid', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { dotSite } = await import('/src/dot-site.js');
+    const frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    document.body.style.cssText = 'margin:0;background:#000';
+    const soon = new Date(Date.now() + 90061500).toISOString(); // 1 day, 1 hour, 1 minute, 1.5 seconds
+    document.body.innerHTML = `
+      <dot-page pitch="4" style="padding:40px;--dot-width:800px">
+        <dot-breadcrumb id="crumb"><a href="#a">Home</a> <a href="#b">Docs</a> <span>Page</span></dot-breadcrumb>
+        <dot-code id="code">
+            if (x) {
+              go();
+            }
+        </dot-code>
+        <dot-ticker id="tick" speed="40">Round and round</dot-ticker>
+        <dot-avatar id="ada" name="Ada Lovelace" size="20"></dot-avatar>
+        <dot-skeleton id="bones" lines="2"></dot-skeleton>
+        <dot-stat id="stat" value="42" label="Answers"></dot-stat>
+        <dot-countdown id="count" to="${soon}"></dot-countdown>
+        <dot-pagination id="pages" name="p" pages="20" page="10"></dot-pagination>
+        <dot-carousel id="show"><dot-text id="s1">One</dot-text><dot-text id="s2">Two</dot-text><dot-text id="s3">Three</dot-text></dot-carousel>
+        <dot-menu id="menu" label="More"><dot-button id="m1">First</dot-button><dot-button id="m2">Second</dot-button></dot-menu>
+        <dot-grid id="grid" min="40" gap="5"><dot-text>A</dot-text><dot-text>B</dot-text><dot-text>C</dot-text></dot-grid>
+      </dot-page>`;
+    const root = document.querySelector('dot-page');
+    const $ = (id) => document.getElementById(id);
+    await frames(5);
+    const dots = () => {
+      const doc = new DOMParser().parseFromString(root.screen.toSVG(), 'image/svg+xml');
+      const shift = new DOMMatrix(getComputedStyle(root.shadowRoot.querySelector('canvas')).transform);
+      return [...doc.querySelectorAll('circle')].map((c) => [Number(c.getAttribute('cx')) + shift.e, Number(c.getAttribute('cy')) + shift.f, Number(c.getAttribute('r'))]);
+    };
+    const lit = (target, all = dots()) => {
+      const box = target instanceof Element ? target.getBoundingClientRect() : target;
+      return all.filter(([x, y]) => x > box.left && x < box.right && y > box.top && y < box.bottom).length;
+    };
+    const out = {};
+
+    out.crumb = [$('crumb').source.text, $('crumb').getAttribute('role'), $('crumb').shadowRoot.querySelectorAll('.hit').length];
+    out.code = [$('code').getBoundingClientRect().height, lit($('code')) > 100];
+    await new Promise((done) => setTimeout(done, 300));
+    await frames(2);
+    out.ticker = [$('tick').animated, lit($('tick')) > 50, $('tick').textContent];
+    out.avatar = [$('ada').getBoundingClientRect().width, $('ada').getAttribute('aria-label'), lit($('ada')) > 40];
+    out.skeleton = [$('bones').getAttribute('aria-hidden'), dots().filter(([x, y, r]) => lit($('bones'), [[x, y]]) && r < 1.2).length > 100];
+    out.stat = [$('stat').getAttribute('aria-label'), $('stat').shadowRoot.querySelector('.value').textContent, lit($('stat')) > 60];
+    out.countdown = [/^1d 01:0[01]:\d\d$/.test($('count').shadowRoot.querySelector('dot-text').textContent), $('count').getAttribute('role'), $('count').remaining > 90000];
+    let done = 0;
+    $('count').addEventListener('done', () => done++);
+    $('count').setAttribute('to', new Date(Date.now() - 1000).toISOString());
+    out.countdownDone = [$('count').shadowRoot.querySelector('dot-text').textContent, done];
+
+    // pagination: first, last, the page and its neighbours, with gaps
+    const pages = $('pages');
+    const labels = () => [...pages.shadowRoot.querySelectorAll('button')].map((b) => b.dataset.page);
+    let turned = 0;
+    pages.addEventListener('change', () => turned++);
+    out.pagination = [labels(), pages.value];
+    pages.shadowRoot.querySelector('button[aria-label="Next page"]').click();
+    pages.shadowRoot.querySelector('button[data-page="20"]').click();
+    out.paged = [pages.value, turned, labels(), pages.shadowRoot.querySelector('button[aria-label="Next page"]').disabled];
+
+    // carousel: one slide at a time, round the ends
+    const show = $('show');
+    const seen = () => ['s1', 's2', 's3'].map((id) => $(id).getBoundingClientRect().height > 0);
+    out.carousel = [seen(), show.getAttribute('aria-roledescription')];
+    show.shadowRoot.querySelector('.prev').click();
+    await frames();
+    out.wrapped = [show.selected, seen()];
+    show.dispatchEvent(new PointerEvent('pointerdown', { clientX: 300 }));
+    show.dispatchEvent(new PointerEvent('pointerup', { clientX: 200 })); // a swipe to the left
+    out.swiped = show.selected;
+
+    // menu: opens over the page, shuts on a choice, on Escape and on a click outside
+    const menu = $('menu');
+    const toggle = menu.shadowRoot.querySelector('.toggle');
+    menu.scrollIntoView();
+    await frames();
+    const shut = [$('m1').getBoundingClientRect().height, toggle.getAttribute('aria-expanded')];
+    toggle.click();
+    await frames(4);
+    const open = [$('m1').getBoundingClientRect().height > 0, toggle.getAttribute('aria-expanded'), lit($('m1')) > 40, lit(menu.shadowRoot.querySelector('.list')) > 150];
+    $('m1').control.click();
+    const afterChoice = menu.hasAttribute('open');
+    toggle.click();
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const afterEscape = menu.hasAttribute('open');
+    toggle.click();
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    out.menu = [shut, open, afterChoice, afterEscape, menu.hasAttribute('open')];
+
+    const cells = [...$('grid').children].map((c) => c.getBoundingClientRect());
+    out.grid = [cells.every((c) => c.top === cells[0].top), Math.round(cells[1].left - cells[0].right)];
+    root.remove();
+
+    // from JSON
+    let detail = null;
+    const site = dotSite(document.body, {
+      pages: {
+        home: [
+          { type: 'breadcrumb', items: [{ text: 'Home', to: 'home' }, { text: 'Out', href: 'https://example.com/' }, { text: 'Here' }] },
+          { type: 'grid', blocks: [{ type: 'stat', value: 7, label: 'Days' }, { type: 'avatar', name: 'Bo Peep' }] },
+          { type: 'code', text: 'a\n  b' },
+          { type: 'ticker', text: 'news' },
+          { type: 'skeleton' },
+          { type: 'countdown', to: '2030-01-01T00:00:00Z' },
+          { type: 'carousel', blocks: [{ type: 'text', text: 'x' }, { type: 'text', text: 'y' }] },
+          { type: 'menu', label: 'Menu', items: [{ text: 'Hi', toast: 'Hi' }] },
+          { type: 'pagination', name: 'p', pages: 5, page: 2, action: 'turn' },
+        ],
+      },
+    }, { hash: false, onAction: (d) => (detail = d) });
+    await frames();
+    const page = site.element;
+    page.querySelector('dot-pagination').go(4);
+    out.json = {
+      crumb: [...page.querySelectorAll('dot-breadcrumb > *')].map((n) => [n.localName, n.getAttribute('href')]),
+      action: [detail.name, detail.values.p],
+      made: ['dot-stat', 'dot-avatar', 'dot-code', 'dot-ticker', 'dot-skeleton', 'dot-countdown', 'dot-carousel', 'dot-menu'].every((tag) => page.querySelector(tag)),
+      code: page.querySelector('dot-code').textContent,
+      menuItems: page.querySelectorAll('dot-menu dot-button').length,
+    };
+    const fails = (block) => {
+      try {
+        dotSite(document.createElement('div'), { blocks: [block] }, { hash: false });
+        return 'no error';
+      } catch (error) {
+        return error.message;
+      }
+    };
+    out.errors = [fails({ type: 'countdown', to: 'tomorrow-ish' }), fails({ type: 'pagination' }), fails({ type: 'stat', label: 'x' }), fails({ type: 'breadcrumb', items: [{ text: 'a', to: 'nowhere' }] })];
+    return out;
+  });
+  assert.deepEqual(out.crumb, ['Home > Docs > Page', 'navigation', 2]);
+  assert.deepEqual(out.code, [(3 * 10 - 1 + 10) * 4, true], 'three lines, with their shared indent taken off');
+  assert.deepEqual(out.ticker, [true, true, 'Round and round']);
+  assert.deepEqual(out.avatar, [80, 'Ada Lovelace', true]);
+  assert.deepEqual(out.skeleton, ['true', true], 'drawn in small, faint dots');
+  assert.deepEqual(out.stat, ['Answers: 42', '42', true]);
+  assert.deepEqual(out.countdown, [true, 'timer', true]);
+  assert.deepEqual(out.countdownDone, ['00:00:00', 1]);
+  assert.deepEqual(out.pagination, [['9', '1', '9', '10', '11', '20', '11'], 10]);
+  assert.deepEqual(out.paged, [20, 2, ['19', '1', '19', '20', '21'], true]);
+  assert.deepEqual(out.carousel, [[true, false, false], 'carousel']);
+  assert.deepEqual(out.wrapped, [2, [false, false, true]]);
+  assert.equal(out.swiped, 0);
+  assert.deepEqual(out.menu, [[0, 'false'], [true, 'true', true, true], false, false, false]);
+  assert.deepEqual(out.grid, [true, 20]);
+  assert.deepEqual(out.json, {
+    crumb: [['a', '#/home'], ['a', 'https://example.com/'], ['span', null]],
+    action: ['turn', 4],
+    made: true,
+    code: 'a\n  b',
+    menuItems: 1,
+  });
+  assert.match(out.errors[0], /\(countdown\): "to" must be a date and time/);
+  assert.match(out.errors[1], /\(pagination\): "pages" must be a number/);
+  assert.match(out.errors[2], /\(stat\): "value" is needed/);
+  assert.match(out.errors[3], /items\[0\]: "to" names a page that does not exist: nowhere/);
+});
+
 await test('example site: built from one JSON file', async (page) => {
   await page.goto(`${base}/demo/site.html`);
   await page.waitForFunction(() => window.site?.element?.screen);

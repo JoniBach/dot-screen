@@ -174,6 +174,40 @@ export class DotDialog extends DotPart {
   close(): void;
 }
 
+/** <dot-grid>. Attributes: min (dots a column needs), gap. */
+export class DotGrid extends HTMLElement {}
+/** <dot-code>. Text kept line for line, in a dotted box. */
+export class DotCode extends DotPart {}
+/** <dot-ticker>. Attributes: speed (dots a second), scale. */
+export class DotTicker extends DotPart {}
+/** <dot-avatar>. Attributes: src, alt, name, size. */
+export class DotAvatar extends DotImage {}
+/** <dot-skeleton>. Attributes: lines, ratio. */
+export class DotSkeleton extends DotPart {}
+/** <dot-stat>. Attributes: value, label. */
+export class DotStat extends HTMLElement {}
+/** <dot-countdown>. Attributes: to, scale. Sends `done`. */
+export class DotCountdown extends HTMLElement {
+  readonly remaining: number;
+}
+/** <dot-breadcrumb>. <a> children for the steps, a <span> for the page. */
+export class DotBreadcrumb extends DotText {}
+/** <dot-pagination>. Attributes: page, pages, name. Sends `change`. */
+export class DotPagination extends DotPart {
+  readonly pages: number;
+  readonly value: number;
+  readonly name: string;
+  go(page: number): void;
+}
+/** <dot-carousel>. Attributes: selected, auto. Sends `change`. */
+export class DotCarousel extends DotPart {
+  readonly slides: Element[];
+  readonly selected: number;
+  step(by: number): void;
+}
+/** <dot-menu>. Attributes: label, open. <dot-button> children. */
+export class DotMenu extends DotPart {}
+
 declare global {
   interface HTMLElementTagNameMap {
     'dot-page': DotPage;
@@ -209,5 +243,16 @@ declare global {
     'dot-footer': DotFooter;
     'dot-card': DotCard;
     'dot-dialog': DotDialog;
+    'dot-grid': DotGrid;
+    'dot-code': DotCode;
+    'dot-ticker': DotTicker;
+    'dot-avatar': DotAvatar;
+    'dot-skeleton': DotSkeleton;
+    'dot-stat': DotStat;
+    'dot-countdown': DotCountdown;
+    'dot-breadcrumb': DotBreadcrumb;
+    'dot-pagination': DotPagination;
+    'dot-carousel': DotCarousel;
+    'dot-menu': DotMenu;
   }
 }

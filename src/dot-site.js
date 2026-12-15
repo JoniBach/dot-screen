@@ -374,6 +374,96 @@ defineBlock('footer', (block, { build, path }) => {
   return element;
 });
 
+defineBlock('grid', (block, { build, path }) => {
+  const element = settings(document.createElement('dot-grid'), block, ['min', 'gap']);
+  element.append(build(block.blocks ?? [], `${path}.blocks`));
+  return element;
+});
+
+defineBlock('code', (block, { path }) => {
+  const element = document.createElement('dot-code');
+  element.textContent = need(block, 'text', 'string', path);
+  return element;
+});
+
+defineBlock('ticker', (block, { path }) => {
+  const element = document.createElement('dot-ticker');
+  element.textContent = need(block, 'text', 'string', path);
+  return settings(element, block, ['speed', 'scale']);
+});
+
+defineBlock('avatar', (block, { path }) => {
+  const element = document.createElement('dot-avatar');
+  if (block.src !== undefined) element.setAttribute('src', safeUrl(block.src, SAFE_MEDIA, path, 'src'));
+  else need(block, 'name', 'string', path);
+  return settings(element, block, ['alt', 'name', 'size']);
+});
+
+defineBlock('skeleton', (block) =>
+  settings(document.createElement('dot-skeleton'), block, ['lines', 'ratio']),
+);
+
+defineBlock('stat', (block, { path }) => {
+  if (block.value === undefined) throw new SiteError(path, '"value" is needed');
+  need(block, 'label', 'string', path);
+  return settings(document.createElement('dot-stat'), block, ['value', 'label']);
+});
+
+defineBlock('countdown', (block, { path }) => {
+  if (!Number.isFinite(Date.parse(need(block, 'to', 'string', path)))) {
+    throw new SiteError(path, '"to" must be a date and time, as 2027-01-01T00:00:00Z');
+  }
+  return settings(document.createElement('dot-countdown'), block, ['to', 'scale']);
+});
+
+defineBlock('breadcrumb', (block, { path, site }) => {
+  if (!Array.isArray(block.items) || !block.items.length) {
+    throw new SiteError(path, '"items" must be a list of { "text", "to" or "href" }');
+  }
+  const element = document.createElement('dot-breadcrumb');
+  block.items.forEach((item, index) => {
+    const at = `${path}.items[${index}]`;
+    const text = need(item ?? {}, 'text', 'string', at);
+    let step = document.createElement('span');
+    if (item.to !== undefined || item.href !== undefined) {
+      step = document.createElement('a');
+      if (item.to !== undefined) {
+        if (!site.pages.includes(item.to)) throw new SiteError(at, `"to" names a page that does not exist: ${item.to}`);
+        step.href = `#/${item.to}`;
+      } else step.href = safeUrl(item.href, SAFE_LINKS, at, 'href');
+    }
+    step.textContent = text;
+    element.append(step);
+  });
+  return element;
+});
+
+defineBlock('pagination', (block, { path, site }) => {
+  if (!(Number(block.pages) >= 1)) throw new SiteError(path, '"pages" must be a number, 1 or more');
+  const element = settings(document.createElement('dot-pagination'), block, ['name', 'pages', 'page']);
+  if (block.action !== undefined) {
+    need(block, 'action', 'string', path);
+    element.addEventListener('change', () => site.act({ action: block.action }, element));
+  }
+  return element;
+});
+
+defineBlock('carousel', (block, { build, path }) => {
+  const element = settings(document.createElement('dot-carousel'), block, ['auto', 'selected']);
+  element.append(build(block.blocks ?? [], `${path}.blocks`));
+  return element;
+});
+
+defineBlock('menu', (block, { build, path }) => {
+  const element = document.createElement('dot-menu');
+  element.setAttribute('label', need(block, 'label', 'string', path));
+  if (!Array.isArray(block.items) || !block.items.length) {
+    throw new SiteError(path, '"items" must be a list of buttons');
+  }
+  element.append(build(block.items.map((item) => ({ type: 'button', ...item })), `${path}.items`));
+  return element;
+});
+
 // ---- the site -------------------------------------------------------------------
 
 /**

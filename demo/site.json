@@ -23,6 +23,10 @@
       "to": "forms"
     },
     {
+      "text": "More",
+      "to": "more"
+    },
+    {
       "text": "How",
       "to": "how"
     }
@@ -795,6 +799,194 @@
             "text": "Nothing sent yet."
           }
         ]
+      }
+    ],
+    "more": [
+      {
+        "type": "breadcrumb",
+        "items": [
+          {
+            "text": "Home",
+            "to": "home"
+          },
+          {
+            "text": "Blocks",
+            "to": "blocks"
+          },
+          {
+            "text": "More"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "text": "More blocks"
+      },
+      {
+        "type": "ticker",
+        "text": "Next sailing 12:00 * four seats left * sunset sailing sold out * weather fair, wind light",
+        "scale": 2
+      },
+      {
+        "type": "grid",
+        "min": 90,
+        "blocks": [
+          {
+            "type": "stat",
+            "value": "1,204",
+            "label": "Sailings this year"
+          },
+          {
+            "type": "stat",
+            "value": "98%",
+            "label": "On time"
+          },
+          {
+            "type": "stat",
+            "value": "0",
+            "label": "Monsters seen"
+          }
+        ]
+      },
+      {
+        "type": "rule",
+        "dashed": true
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Carousel"
+      },
+      {
+        "type": "carousel",
+        "auto": 5000,
+        "blocks": [
+          {
+            "type": "image",
+            "src": "assets/loch.svg",
+            "alt": "The loch at sunset",
+            "ratio": "5/2"
+          },
+          {
+            "type": "panel",
+            "blocks": [
+              {
+                "type": "heading",
+                "level": 3,
+                "text": "Any block can be a slide"
+              },
+              {
+                "type": "text",
+                "text": "Swipe, or use the buttons. It moves on by itself unless you are pointing at it."
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "dashed": true,
+            "blocks": [
+              {
+                "type": "stat",
+                "value": "3 of 3",
+                "label": "The last slide goes round to the first"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "People and time"
+      },
+      {
+        "type": "row",
+        "gap": 4,
+        "blocks": [
+          {
+            "type": "avatar",
+            "src": "assets/loch.svg",
+            "alt": "Nessie",
+            "size": 30
+          },
+          {
+            "type": "avatar",
+            "name": "Ada Lovelace",
+            "size": 30
+          },
+          {
+            "type": "avatar",
+            "name": "Grace Hopper"
+          },
+          {
+            "type": "avatar",
+            "name": "Alan Turing"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "Time until the year 2028:"
+      },
+      {
+        "type": "countdown",
+        "to": "2028-01-01T00:00:00Z"
+      },
+      {
+        "type": "rule",
+        "dashed": true
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Menus and pages"
+      },
+      {
+        "type": "menu",
+        "label": "Go to",
+        "items": [
+          {
+            "text": "Home",
+            "to": "home"
+          },
+          {
+            "text": "Forms",
+            "to": "forms"
+          },
+          {
+            "text": "Say hello",
+            "toast": "Hello from the menu"
+          }
+        ]
+      },
+      {
+        "type": "pagination",
+        "name": "page",
+        "pages": 12,
+        "page": 5,
+        "action": "page"
+      },
+      {
+        "type": "text",
+        "id": "page-note",
+        "text": "Page 5 of 12."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Code and loading"
+      },
+      {
+        "type": "code",
+        "text": "dotSite(document.body, {\n  blocks: [\n    { type: 'heading', text: 'Hello' },\n  ],\n});"
+      },
+      {
+        "type": "text",
+        "text": "A skeleton stands in while something loads:"
+      },
+      {
+        "type": "skeleton",
+        "lines": 3
       }
     ]
   },

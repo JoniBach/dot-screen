@@ -48,6 +48,9 @@
           site.element.querySelector('#sent-text').textContent = text;
           site.element.querySelector('#sent').hidden = false;
         }
+        if (event.detail.name === 'page') {
+          site.element.querySelector('#page-note').textContent = `Page ${event.detail.values.page} of 12.`;
+        }
         if (event.detail.name === 'transition') {
           // How long each dot takes to change: off, soft, or a long smear.
           const steps = [0, 150, 500];
