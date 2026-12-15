@@ -313,7 +313,12 @@ Type here and the words print over the picture.</textarea>
     </details>
 
     <script type="module">
-      import { dotScreen, loadSource, textSource, webcamSource } from '../src/dot-screen.js';
+      // This page is served with a ten minute cache. Ask the server whether
+      // each script has changed first, so that a new version shows at once.
+      const fresh = (...names) =>
+        Promise.all(names.map((name) => fetch(`../src/${name}.js`, { cache: 'no-cache' }).catch(() => {})));
+      await fresh('dot-screen', 'dot-text');
+      const { dotScreen, loadSource, textSource, webcamSource } = await import('../src/dot-screen.js');
 
       const $ = (id) => document.getElementById(id);
       const status = $('status');
