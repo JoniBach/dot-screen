@@ -47,10 +47,14 @@ export interface DotScreenOptions {
 }
 
 export interface DotScreen {
-  readonly canvas: HTMLCanvasElement;
+  /** The element drawn on (the same as `element`). */
+  readonly canvas: HTMLCanvasElement | SVGSVGElement;
+  readonly element: HTMLCanvasElement | SVGSVGElement;
+  /** The dots as they are now, as the text of an SVG file. */
+  toSVG(): string;
   readonly options: Required<DotScreenOptions>;
   readonly running: boolean;
-  readonly renderer: 'webgl' | '2d';
+  readonly renderer: 'webgl' | '2d' | 'svg';
   readonly grid: { cols: number; rows: number; dots: number };
   render(now?: number): void;
   start(): DotScreen;
@@ -60,8 +64,9 @@ export interface DotScreen {
   destroy(): void;
 }
 
+/** Give it a canvas, or an svg element to draw the dots as circles. */
 export function dotScreen(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLCanvasElement | SVGSVGElement,
   options?: DotScreenOptions,
 ): DotScreen;
 

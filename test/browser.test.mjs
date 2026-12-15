@@ -402,10 +402,114 @@ await test('<dot-screen> element', async (page) => {
 }
 kind = '';
 
-await test('element demo page shows four screens', async (page) => {
+await test('svg element: circles, updates and export', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const source = solid(0, 128, 255);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.style.cssText = 'display:block;width:300px;height:100px';
+    document.body.append(svg);
+    const s = dotScreen(svg, { source, fit: 'fill', cell: 20, animate: false });
+    const radii = () => [...svg.querySelectorAll('circle')].map((c) => Number(c.getAttribute('r')));
+    const out = { kind: s.renderer, grid: s.grid, viewBox: svg.getAttribute('viewBox') };
+    const first = radii();
+    out.count = first.length;
+    out.row = [first[2], first[7], first[12]];
+    out.centre = [svg.querySelectorAll('circle')[12].getAttribute('cx'), svg.querySelectorAll('circle')[12].getAttribute('cy')];
+
+    // only what changed is written again
+    let writes = 0;
+    const observer = new MutationObserver((records) => (writes += records.length));
+    observer.observe(svg, { attributes: true, subtree: true });
+    s.render();
+    source.getContext('2d').fillRect(0, 0, 20, 20); // already black: nothing changes
+    s.render();
+    source.getContext('2d').fillStyle = '#fff';
+    source.getContext('2d').fillRect(0, 0, 20, 20); // the left third turns white
+    s.render();
+    await new Promise((done) => setTimeout(done, 0));
+    observer.disconnect();
+    out.writes = writes;
+    out.rowAfter = [radii()[2], radii()[7], radii()[12]];
+
+    s.set({ mode: 'opacity', color: 'red', background: null });
+    const mid = svg.querySelectorAll('circle')[7];
+    out.opacity = [mid.getAttribute('r'), Number(mid.getAttribute('fill-opacity'))];
+    out.fill = [svg.querySelector('g').getAttribute('fill'), svg.querySelector('rect').getAttribute('fill')];
+
+    // export from the svg screen and from a WebGL screen at pixel ratio 2
+    const parse = (text) => new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+    s.set({ mode: 'size', color: '#fff', background: '#000' });
+    const doc = parse(s.toSVG());
+    out.exported = { tag: doc.tagName, circles: doc.querySelectorAll('circle').length, viewBox: doc.getAttribute('viewBox') };
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'display:block;width:200px;height:100px';
+    document.body.append(canvas);
+    const gl = dotScreen(canvas, {
+      source: solid(0, 255),
+      fit: 'fill',
+      cell: 20,
+      pixelRatio: 2,
+      mode: 'opacity',
+      animate: false,
+    });
+    const glDoc = parse(gl.toSVG());
+    const one = glDoc.querySelector('circle');
+    out.fromGl = {
+      bitmap: gl.canvas.width,
+      viewBox: glDoc.getAttribute('viewBox'),
+      circles: glDoc.querySelectorAll('circle').length,
+      first: [one.getAttribute('cx'), one.getAttribute('cy'), one.getAttribute('r')],
+      back: glDoc.querySelector('rect').getAttribute('fill'),
+    };
+
+    // the element with renderer="svg"
+    await import('/src/dot-screen-element.js');
+    source.id = 'bands';
+    document.body.append(source);
+    document.body.insertAdjacentHTML('beforeend', '<dot-screen id="el" for="bands" renderer="svg" cell="20" style="width:200px;height:100px;aspect-ratio:auto"></dot-screen>');
+    const el = document.getElementById('el');
+    await new Promise(requestAnimationFrame);
+    out.element = {
+      kind: el.screen.renderer,
+      circles: el.shadowRoot.querySelectorAll('svg circle').length,
+      exported: parse(el.toSVG()).querySelectorAll('circle').length > 0,
+    };
+    s.destroy();
+    out.afterDestroy = svg.childNodes.length;
+    return out;
+  });
+  assert.equal(out.kind, 'svg');
+  assert.deepEqual(out.grid, { cols: 15, rows: 5, dots: 75 });
+  assert.equal(out.viewBox, '0 0 300 100');
+  assert.equal(out.count, 75);
+  assert.equal(out.row[0], 0);
+  assert.ok(Math.abs(out.row[1] - 9 * Math.sqrt(128 / 255)) < 0.1, `grey radius ${out.row[1]}`);
+  assert.equal(out.row[2], 9);
+  assert.deepEqual(out.centre, ['250', '10']);
+  assert.equal(out.writes, 25, 'only the 25 dots that changed are rewritten');
+  assert.equal(out.rowAfter[0], 9);
+  assert.equal(out.opacity[0], '9');
+  assert.ok(Math.abs(out.opacity[1] - 128 / 255) < 0.01, `opacity ${out.opacity[1]}`);
+  assert.deepEqual(out.fill, ['red', 'none']);
+  assert.deepEqual(out.exported, { tag: 'svg', circles: 75, viewBox: '0 0 300 100' });
+  assert.deepEqual(out.fromGl, {
+    bitmap: 400,
+    viewBox: '0 0 200 100',
+    circles: 25,
+    first: ['110', '10', '9'],
+    back: '#000000',
+  });
+  assert.equal(out.element.kind, 'svg');
+  assert.equal(out.element.circles, 50);
+  assert.equal(out.element.exported, true);
+  assert.equal(out.afterDestroy, 0);
+});
+
+await test('element demo page shows five screens', async (page) => {
   await page.goto(`${base}/demo/element.html`);
   await page.waitForFunction(
-    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 4,
+    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 5,
   );
   await page.waitForTimeout(300);
   await page.screenshot({ path: '/tmp/dot-screen-element.png' });

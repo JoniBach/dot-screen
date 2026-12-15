@@ -7,7 +7,8 @@
  *
  * Each frame: the source is scaled down to one pixel per dot, each pixel's
  * brightness becomes a dot size and opacity, and the dots are drawn by a
- * WebGL shader (or by Canvas 2D where WebGL is missing).
+ * WebGL shader (or by Canvas 2D where WebGL is missing). Given an <svg>
+ * element instead of a canvas, the dots are <circle> elements.
  */
 
 const DEFAULTS = {
@@ -36,18 +37,20 @@ const SIZE_LEVELS = 32; // dot sizes held in the 2D renderer's sprite strip
 const BAYER = bayerMatrix(8);
 
 /**
- * Create a dot screen on a canvas.
- * @param {HTMLCanvasElement} canvas
+ * Create a dot screen on a canvas, or on an svg element.
+ * @param {HTMLCanvasElement | SVGSVGElement} canvas
  * @param {object} [options] see DEFAULTS
  */
 export function dotScreen(canvas, options = {}) {
-  if (!canvas || typeof canvas.getContext !== 'function') {
-    throw new TypeError('dotScreen: the first argument must be a canvas element');
+  const isSvg = isElement(canvas, 'svg');
+  if (!isSvg && (!canvas || typeof canvas.getContext !== 'function')) {
+    throw new TypeError('dotScreen: the first argument must be a canvas or svg element');
   }
   const opts = { ...DEFAULTS, ...options };
-  const renderer =
-    (opts.renderer !== '2d' && glRenderer(canvas, opts.preserve)) ||
-    (opts.renderer !== 'webgl' && canvasRenderer(canvas));
+  const renderer = isSvg
+    ? svgRenderer(canvas)
+    : (opts.renderer !== '2d' && glRenderer(canvas, opts.preserve)) ||
+      (opts.renderer !== 'webgl' && canvasRenderer(canvas));
   if (!renderer) {
     throw new Error(
       `dotScreen: no ${opts.renderer === 'webgl' ? 'WebGL' : 'drawing'} context on this canvas`,
@@ -56,9 +59,12 @@ export function dotScreen(canvas, options = {}) {
   const sampler = makeCanvas(1, 1);
   const sctx = sampler.getContext('2d', { willReadFrequently: true });
 
+  let width = 0; // drawing size: device pixels, or CSS pixels for an svg
+  let height = 0;
+  let scale = 1; // drawing units per CSS pixel
   let cols = 0;
   let rows = 0;
-  let pitch = 0; // device pixels between dot centres
+  let pitch = 0; // drawing units between dot centres
   let rowPitch = 0;
   let pixels = null; // last sampled frame (RGBA, one pixel per dot)
   let cells = new Uint8Array(2); // size and opacity per dot, 0 to 255
@@ -91,10 +97,19 @@ export function dotScreen(canvas, options = {}) {
 
   /** Size the bitmap and the grid. Returns true when anything changed. */
   function layout() {
-    const dpr = opts.pixelRatio || globalThis.devicePixelRatio || 1;
+    const dpr = isSvg ? 1 : opts.pixelRatio || globalThis.devicePixelRatio || 1;
     let changed = false;
+    scale = dpr;
 
-    if (opts.autoSize && canvas.getBoundingClientRect) {
+    if (isSvg) {
+      // An svg has no bitmap: one unit is one CSS pixel.
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width || Number(canvas.getAttribute('width')) || 300;
+      const h = rect.height || Number(canvas.getAttribute('height')) || 150;
+      if (w !== width || h !== height) changed = true;
+      width = w;
+      height = h;
+    } else if (opts.autoSize && canvas.getBoundingClientRect) {
       const rect = canvas.getBoundingClientRect();
       if (rect.width && rect.height) {
         const w = Math.max(1, Math.round(rect.width * dpr));
@@ -117,10 +132,15 @@ export function dotScreen(canvas, options = {}) {
       }
     }
 
+    if (!isSvg) {
+      width = canvas.width;
+      height = canvas.height;
+    }
+
     const newPitch = Math.max(1, opts.cell * dpr);
     const newRowPitch = opts.layout === 'hex' ? newPitch * 0.8660254 : newPitch;
-    const newCols = Math.max(1, Math.floor(canvas.width / newPitch));
-    const newRows = Math.max(1, Math.floor(canvas.height / newRowPitch));
+    const newCols = Math.max(1, Math.floor(width / newPitch));
+    const newRows = Math.max(1, Math.floor(height / newRowPitch));
     if (
       newPitch !== pitch ||
       newRowPitch !== rowPitch ||
@@ -235,19 +255,59 @@ export function dotScreen(canvas, options = {}) {
     if (destroyed) return;
     sample(now);
     shade();
-    renderer.draw({
+    renderer.draw(frame());
+  }
+
+  /** Everything a renderer needs to draw the dots as they are now. */
+  function frame() {
+    return {
       cells,
+      width,
+      height,
       cols,
       rows,
       pitch,
       rowPitch,
-      originX: (canvas.width - cols * pitch) / 2,
-      originY: (canvas.height - rows * rowPitch) / 2,
+      originX: (width - cols * pitch) / 2,
+      originY: (height - rows * rowPitch) / 2,
       radius: (pitch * opts.dotSize) / 2,
       hex: opts.layout === 'hex',
       color: opts.color,
       background: opts.background,
-    });
+    };
+  }
+
+  /**
+   * The dots as they are now, as the text of an SVG file: one <circle> per
+   * visible dot, in CSS pixels. Works with every renderer.
+   */
+  function toSVG() {
+    const f = frame();
+    const unit = (n) => +(n / scale).toFixed(2);
+    const w = unit(f.width);
+    const h = unit(f.height);
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
+    ];
+    if (f.background) {
+      parts.push(`<rect width="100%" height="100%" fill="${escapeAttribute(f.background)}"/>`);
+    }
+    parts.push(`<g fill="${escapeAttribute(f.color)}">`);
+    let k = 0;
+    for (let row = 0; row < f.rows; row++) {
+      const cy = unit(f.originY + (row + 0.5) * f.rowPitch);
+      const shift = f.hex && row & 1 ? f.pitch / 2 : 0;
+      for (let col = 0; col < f.cols; col++, k += 2) {
+        const r = unit((f.cells[k] / 255) * f.radius);
+        if (!(r > 0)) continue;
+        const cx = unit(f.originX + (col + 0.5) * f.pitch + shift);
+        const alpha = f.cells[k + 1];
+        const fade = alpha < 255 ? ` fill-opacity="${+(alpha / 255).toFixed(3)}"` : '';
+        parts.push(`<circle cx="${cx}" cy="${cy}" r="${r}"${fade}/>`);
+      }
+    }
+    parts.push('</g></svg>');
+    return parts.join('\n');
   }
 
   // ---- animation ---------------------------------------------------------
@@ -328,7 +388,9 @@ export function dotScreen(canvas, options = {}) {
   }
 
   const api = {
-    canvas,
+    canvas, // the element drawn on: a canvas, or an svg
+    element: canvas,
+    toSVG,
     render,
     start,
     stop,
@@ -344,7 +406,7 @@ export function dotScreen(canvas, options = {}) {
     get grid() {
       return { cols, rows, dots: cols * rows };
     },
-    /** 'webgl' or '2d' */
+    /** 'webgl', '2d' or 'svg' */
     get renderer() {
       return renderer.kind;
     },
@@ -616,6 +678,88 @@ function canvasRenderer(canvas) {
   };
 }
 
+/**
+ * Draws into an <svg> element: one <circle> per grid cell, kept between
+ * frames, with only the radii and opacities that changed written again.
+ * Every dot is an element, so this suits a few thousand dots, not 100,000.
+ */
+function svgRenderer(svg) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const back = document.createElementNS(NS, 'rect');
+  back.setAttribute('width', '100%');
+  back.setAttribute('height', '100%');
+  const group = document.createElementNS(NS, 'g');
+  svg.append(back, group);
+
+  let dots = [];
+  let sizes = new Uint8Array(0); // what each circle shows now
+  let alphas = new Uint8Array(0);
+  let gridKey = '';
+  let radiusNow = -1;
+  const shown = {};
+  const attribute = (node, name, value) => {
+    const key = `${node === back ? 'back' : node === group ? 'group' : 'svg'}.${name}`;
+    if (shown[key] === value) return;
+    shown[key] = value;
+    node.setAttribute(name, value);
+  };
+  const round = (n) => Math.round(n * 100) / 100;
+
+  return {
+    kind: 'svg',
+    draw(frame) {
+      const { cells, cols, rows, pitch, rowPitch, originX, originY, hex, radius } = frame;
+      attribute(svg, 'viewBox', `0 0 ${round(frame.width)} ${round(frame.height)}`);
+      attribute(back, 'fill', frame.background || 'none');
+      attribute(group, 'fill', frame.color);
+
+      const key = [cols, rows, pitch, rowPitch, originX, originY, hex].join('|');
+      const count = cols * rows;
+      let all = radius !== radiusNow;
+      radiusNow = radius;
+      if (key !== gridKey) {
+        gridKey = key;
+        all = true;
+        const fresh = document.createDocumentFragment();
+        dots = new Array(count);
+        for (let row = 0, n = 0; row < rows; row++) {
+          const cy = round(originY + (row + 0.5) * rowPitch);
+          const shift = hex && row & 1 ? pitch / 2 : 0;
+          for (let col = 0; col < cols; col++, n++) {
+            const dot = document.createElementNS(NS, 'circle');
+            dot.setAttribute('cx', round(originX + (col + 0.5) * pitch + shift));
+            dot.setAttribute('cy', cy);
+            dots[n] = dot;
+            fresh.append(dot);
+          }
+        }
+        group.replaceChildren(fresh);
+        sizes = new Uint8Array(count);
+        alphas = new Uint8Array(count).fill(255);
+      }
+
+      for (let n = 0, k = 0; n < count; n++, k += 2) {
+        const size = cells[k];
+        if (all || size !== sizes[n]) {
+          sizes[n] = size;
+          dots[n].setAttribute('r', round((size / 255) * radius));
+        }
+        const alpha = cells[k + 1];
+        if (size && alpha !== alphas[n]) {
+          alphas[n] = alpha;
+          if (alpha === 255) dots[n].removeAttribute('fill-opacity');
+          else dots[n].setAttribute('fill-opacity', Math.round((alpha / 255) * 1000) / 1000);
+        }
+      }
+    },
+    dispose() {
+      back.remove();
+      group.remove();
+      dots = [];
+    },
+  };
+}
+
 // ---- sources ---------------------------------------------------------------
 
 /**
@@ -772,6 +916,10 @@ function parseColour(css) {
   const [r, green, b, a] = g.getImageData(0, 0, 1, 1).data;
   if (a === 0) return [0, 0, 0, 0];
   return [r / 255, green / 255, b / 255, a / 255];
+}
+
+function escapeAttribute(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
 function isElement(value, tag) {

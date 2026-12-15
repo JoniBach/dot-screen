@@ -104,6 +104,7 @@
         <button id="demo" type="button">Demo animation</button>
         <button id="open" type="button">Open file…</button>
         <button id="webcam" type="button">Webcam</button>
+        <button id="save" type="button">Save SVG</button>
       </div>
       <input id="file" type="file" accept="image/*,video/*" hidden />
 
@@ -225,6 +226,16 @@
         const file = event.target.files[0];
         if (file) use(() => loadSource(file), file.name);
         event.target.value = '';
+      };
+
+      // The frame on screen, as an SVG file of circles.
+      $('save').onclick = () => {
+        const file = new Blob([screen.toSVG()], { type: 'image/svg+xml' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(file);
+        link.download = 'dot-screen.svg';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       };
 
       addEventListener('dragover', (event) => {

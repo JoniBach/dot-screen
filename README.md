@@ -1,13 +1,32 @@
 # dot-screen
 
 dot-screen draws a picture, a video or any animation as a grid of tiny
-single-colour circles on a canvas. The picture is reduced to brightness, and
+single-colour circles, on a canvas or as SVG. The picture is reduced to brightness, and
 each circle shows the brightness at its place by its size, its opacity, or by
 being on or off.
 
 It is one plain JavaScript module with no dependencies. It needs only a
-`<canvas>` element, so it works in a bare HTML page and inside React, Vue,
-Svelte or any other framework.
+`<canvas>` or `<svg>` element, so it works in a bare HTML page and inside
+React, Vue, Svelte or any other framework.
+
+## Install
+
+```sh
+npm install dot-screen
+```
+
+```js
+import { dotScreen } from 'dot-screen';
+import 'dot-screen/element'; // only for the <dot-screen> HTML element
+```
+
+With no build step, import it straight from a CDN in a page:
+
+```html
+<script type="module">
+  import { dotScreen } from 'https://cdn.jsdelivr.net/npm/dot-screen@0.2/src/dot-screen.js';
+</script>
+```
 
 ## Try it
 
@@ -31,7 +50,7 @@ a video, or turn on the webcam, and change the shading, grid and tone live.
 <video id="clip" src="clip.mp4" muted loop autoplay playsinline></video>
 
 <script type="module">
-  import { dotScreen } from './src/dot-screen.js';
+  import { dotScreen } from 'dot-screen';
 
   const screen = dotScreen(document.getElementById('screen'), {
     source: document.getElementById('clip'),
@@ -48,11 +67,11 @@ size and to the display's pixel ratio, and follows it when it changes.
 
 ### As an HTML element
 
-Load `dot-screen-element.js` once and the `<dot-screen>` element works in any
-HTML, with no script of your own:
+Load the element module once and the `<dot-screen>` element works in any HTML,
+with no script of your own:
 
 ```html
-<script type="module" src="./src/dot-screen-element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/dot-screen@0.2/src/dot-screen-element.js"></script>
 
 <dot-screen src="clip.mp4" mode="size" cell="5"></dot-screen>
 <dot-screen for="my-video" mode="dither" color="#7CFC9A"></dot-screen>
@@ -71,9 +90,39 @@ Its picture comes from one of:
 Every option in the Options table is an attribute of the same name, with
 `dotSize` and `pixelRatio` written `dot-size` and `pixel-ratio`. `invert` and
 `preserve` are on when present. `background="none"` gives a transparent screen.
+`renderer="svg"` draws with SVG circles instead of a canvas.
 The element fires `load` when its picture is ready and `error` when it cannot
 be loaded, and `element.screen` is the object described under Methods.
 `demo/element.html` shows four of them side by side.
+
+### SVG
+
+There are two ways to get SVG, where every dot is a `<circle>`.
+
+**Save any screen as an SVG file.** `screen.toSVG()` returns the dots as they
+are at that moment as SVG text, whatever the screen is drawn with. Dots of
+size zero are left out, and the units are CSS pixels. This is the way to take
+a frame to print, a plotter or a drawing program:
+
+```js
+const file = new Blob([screen.toSVG()], { type: 'image/svg+xml' });
+```
+
+**Draw live into an `<svg>`.** Give `dotScreen` an `<svg>` element instead of
+a canvas, and it keeps one `<circle>` per grid cell, writing only the radii and
+opacities that change:
+
+```html
+<svg id="screen" style="width: 100%; height: 400px"></svg>
+<script type="module">
+  import { dotScreen } from 'dot-screen';
+  dotScreen(document.getElementById('screen'), { source: myVideo, cell: 12 });
+</script>
+```
+
+The circles can then be styled with CSS and inspected like any other element.
+Every dot is an element, so live SVG suits a few thousand dots; use a canvas
+for more (see Speed).
 
 ### Sources
 
@@ -149,8 +198,9 @@ dotScreen(canvas, {
 | `render()` | draws one frame now |
 | `start()` / `stop()` | starts or stops redrawing every frame |
 | `destroy()` | stops and frees everything |
+| `toSVG()` | returns the current dots as the text of an SVG file |
 | `grid` | `{ cols, rows, dots }` for the current size |
-| `running`, `renderer`, `options` | the current state |
+| `running`, `renderer`, `options`, `element` | the current state |
 
 ## How it works
 
@@ -158,7 +208,8 @@ dotScreen(canvas, {
 2. Each pixel becomes a brightness (Rec. 709 luma), adjusted by the tone options.
 3. The shading mode turns brightness into a size and an opacity for that dot.
 4. A WebGL fragment shader draws every circle in one pass. Where WebGL is
-   missing, a Canvas 2D renderer stamps pre-drawn dots instead.
+   missing, a Canvas 2D renderer stamps pre-drawn dots instead. On an `<svg>`
+   element, each dot is a `<circle>` whose radius and opacity are updated.
 
 ## Speed
 
@@ -173,6 +224,10 @@ Chrome at 1280 × 720, the script time per frame was:
 
 The Canvas 2D fallback is far slower: about 5 ms per thousand dots on the same
 laptop, so it suits grids of a few thousand dots.
+
+Live SVG took about 3 ms of script per frame for 1,600 dots, 7 ms for 6,400 and
+12 ms for 14,400 on the same laptop, before the browser's own work to redraw
+the circles.
 
 ## Browser support
 

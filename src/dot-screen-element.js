@@ -9,6 +9,8 @@
  *   for="id"         an <img>, <video> or <canvas> already in the page
  *   webcam           the camera
  *   element.source   anything dotScreen() accepts, set from script
+ *
+ * renderer="svg" draws with <circle> elements instead of a canvas.
  */
 import { defaults, dotScreen, loadSource, webcamSource } from './dot-screen.js';
 
@@ -47,15 +49,19 @@ export class DotScreenElement extends Base {
     this.attachShadow({ mode: 'open' }).innerHTML =
       '<style>:host{display:block;aspect-ratio:16/9;overflow:hidden}' +
       ':host([hidden]){display:none}' +
-      'canvas{display:block;width:100%;height:100%}</style>';
+      'canvas,svg{display:block;width:100%;height:100%}</style>';
   }
 
   connectedCallback() {
-    this.#canvas = document.createElement('canvas');
+    const renderer = this.getAttribute('renderer') || 'auto';
+    this.#canvas =
+      renderer === 'svg'
+        ? document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+        : document.createElement('canvas');
     this.shadowRoot.append(this.#canvas);
     this.#screen = dotScreen(this.#canvas, {
       ...this.#options(),
-      renderer: this.getAttribute('renderer') || 'auto',
+      renderer: renderer === 'svg' ? 'auto' : renderer,
       preserve: this.hasAttribute('preserve'),
     });
     this.#loadSource();
@@ -79,6 +85,11 @@ export class DotScreenElement extends Base {
   /** The dotScreen() object behind the element, while it is in the page. */
   get screen() {
     return this.#screen;
+  }
+
+  /** The dots as they are now, as the text of an SVG file. */
+  toSVG() {
+    return this.#screen ? this.#screen.toSVG() : '';
   }
 
   /** A source set from script: an element, a canvas, or { frame(now) }. */
