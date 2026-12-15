@@ -22,12 +22,7 @@ import './dot-ui.js';
 
 const STYLE_ID = 'dot-site-style';
 const STYLE =
-  '.dot-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:calc(var(--dot,3px)*8);' +
-  'margin:0 0 calc(var(--dot,3px)*6)}' +
-  '.dot-row>*{flex:1 1 calc(var(--dot,3px)*90);min-width:0;margin-bottom:0}' +
-  '.dot-row>dot-button{flex:0 0 auto;margin:0}' +
-  '.dot-nav{gap:calc(var(--dot,3px)*4);margin-bottom:calc(var(--dot,3px)*12)}' +
-  '.dot-spacer{height:calc(var(--dot,3px)*var(--dots,8))}' +
+  'dot-row.dot-nav{--gap:4;margin-bottom:calc(var(--dot,3px)*12)}' +
   'dot-page [hidden]{display:none!important}';
 
 const blocks = new Map();
@@ -150,17 +145,84 @@ defineBlock('panel', (block, { build, path }) => {
 });
 
 defineBlock('row', (block, { build, path }) => {
-  const element = document.createElement('div');
-  element.className = 'dot-row';
+  const element = settings(document.createElement('dot-row'), block, ['gap']);
   element.append(build(block.blocks ?? [], `${path}.blocks`));
   return element;
 });
 
-defineBlock('spacer', (block) => {
-  const element = document.createElement('div');
-  element.className = 'dot-spacer';
-  if (Number.isFinite(Number(block.size))) element.style.setProperty('--dots', Number(block.size));
+defineBlock('spacer', (block) => settings(document.createElement('dot-spacer'), block, ['size']));
+
+defineBlock('backdrop', (block, { path }) => {
+  const element = document.createElement('dot-backdrop');
+  if (block.src !== undefined) element.setAttribute('src', safeUrl(block.src, SAFE_MEDIA, path, 'src'));
+  return settings(element, block, ['pattern', 'strength', 'fit']);
+});
+
+defineBlock('quote', (block, { path }) => {
+  const element = document.createElement('dot-quote');
+  element.textContent = need(block, 'text', 'string', path);
+  return settings(element, block, ['scale', 'speed', 'cursor']);
+});
+
+defineBlock('list', (block, { path }) => {
+  if (!Array.isArray(block.items) || !block.items.length) {
+    throw new SiteError(path, '"items" must be a list of texts');
+  }
+  const element = settings(document.createElement('dot-list'), block, ['ordered', 'scale']);
+  block.items.forEach((item, index) => {
+    if (typeof item !== 'string') throw new SiteError(`${path}.items[${index}]`, 'must be a text');
+    element.append(Object.assign(document.createElement('div'), { textContent: item }));
+  });
   return element;
+});
+
+defineBlock('badge', (block, { path }) => {
+  const element = document.createElement('dot-badge');
+  element.textContent = need(block, 'text', 'string', path);
+  return element;
+});
+
+defineBlock('input', (block, { path }) => {
+  need(block, 'name', 'string', path);
+  return settings(document.createElement('dot-input'), { ...block, type: block.kind }, [
+    'name',
+    'label',
+    'value',
+    'placeholder',
+    'type',
+    'required',
+    'disabled',
+  ]);
+});
+
+defineBlock('check', (block, { path }) => {
+  need(block, 'name', 'string', path);
+  const element = document.createElement('dot-check');
+  element.textContent = need(block, 'text', 'string', path);
+  return settings(element, block, ['name', 'checked', 'switch', 'disabled']);
+});
+
+defineBlock('progress', (block) =>
+  settings(document.createElement('dot-progress'), block, ['value', 'max']),
+);
+
+defineBlock('details', (block, { build, path }) => {
+  const element = document.createElement('dot-details');
+  element.setAttribute('summary', need(block, 'summary', 'string', path));
+  if (block.open) element.setAttribute('open', '');
+  element.append(build(block.blocks ?? [], `${path}.blocks`));
+  return element;
+});
+
+defineBlock('chart', (block, { path }) => {
+  const numbers = Array.isArray(block.values) && block.values.every((value) => Number.isFinite(value));
+  if (!numbers || !block.values.length) throw new SiteError(path, '"values" must be a list of numbers');
+  const element = document.createElement('dot-chart');
+  element.setAttribute('values', block.values.join(','));
+  if (Array.isArray(block.labels)) {
+    element.setAttribute('labels', block.labels.map((label) => String(label).replace(/,/g, ' ')).join(','));
+  }
+  return settings(element, { ...block, type: block.kind }, ['type', 'alt', 'ratio']);
 });
 
 // ---- the site -------------------------------------------------------------------
@@ -243,7 +305,12 @@ export function dotSite(target, json, options = {}) {
       if (other) other.hidden = verb === 'toggle' ? !other.hidden : verb === 'hide';
     }
     if (block.action !== undefined) {
-      const detail = { name: block.action, block, element, site };
+      // What the fields on the page hold now, by name.
+      const values = {};
+      for (const field of root.querySelectorAll('dot-input[name], dot-check[name]')) {
+        values[field.name] = field.localName === 'dot-check' ? field.checked : field.value;
+      }
+      const detail = { name: block.action, block, element, values, site };
       root.dispatchEvent(new CustomEvent('dot-action', { detail, bubbles: true }));
       options.onAction?.(detail);
     }
@@ -254,17 +321,24 @@ export function dotSite(target, json, options = {}) {
     const content = document.createDocumentFragment();
     if (Array.isArray(data.nav) && data.nav.length) {
       const nav = document.createElement('nav');
-      nav.className = 'dot-row dot-nav';
-      nav.append(build(data.nav.map((item) => ({ type: 'button', ...item })), 'nav'));
+      const row = document.createElement('dot-row');
+      row.className = 'dot-nav';
+      row.append(build(data.nav.map((item) => ({ type: 'button', ...item })), 'nav'));
+      nav.append(row);
       for (const button of nav.querySelectorAll('dot-button')) {
         if (button.dataset.page === name) button.setAttribute('current', '');
       }
       content.append(nav);
     }
-    content.append(build(pages[name], `pages.${name}`));
+    content.append(build(pages[name], pathOf(name)));
     root.replaceChildren(content);
     if (data.title) document.title = site.pages.length > 1 ? `${data.title}: ${name}` : data.title;
     root.dispatchEvent(new CustomEvent('dot-page-change', { detail: { page: name, site }, bubbles: true }));
+  }
+
+  /** Where a page's blocks are in the JSON, for messages. */
+  function pathOf(name) {
+    return data.pages ? `pages.${name}` : 'blocks';
   }
 
   function fromHash() {
@@ -325,7 +399,7 @@ export function dotSite(target, json, options = {}) {
 
     // Build every page once now, so that a mistake anywhere is reported at
     // the start and not when someone first opens that page.
-    for (const name of Object.keys(pages)) build(pages[name], `pages.${name}`);
+    for (const name of Object.keys(pages)) build(pages[name], pathOf(name));
     if (Array.isArray(next.nav)) build(next.nav.map((item) => ({ type: 'button', ...item })), 'nav');
 
     const start = (useHash && fromHash()) || (current in pages ? current : null) || next.start;

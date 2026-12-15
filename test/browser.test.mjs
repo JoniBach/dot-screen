@@ -1086,6 +1086,157 @@ await test('dot-site: a site from JSON, with pages, actions and checks', async (
   assert.equal(out.gone, true);
 });
 
+await test('dot-ui: lists, forms, progress, details, charts and backdrop', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { dotSite } = await import('/src/dot-site.js');
+    const frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    document.body.style.cssText = 'margin:0;background:#000';
+    document.body.innerHTML = `
+      <dot-page pitch="4" style="padding:40px;--dot-width:600px">
+        <dot-list id="list"><div>One</div><div>Two is a longer item that has to wrap on to another line</div></dot-list>
+        <dot-list id="steps" ordered><div>First</div><div>Second</div></dot-list>
+        <dot-quote id="quote">Quoted</dot-quote>
+        <dot-badge id="badge">NEW</dot-badge>
+        <form id="form">
+          <dot-input id="name" name="name" label="Your name" placeholder="Type here"></dot-input>
+          <dot-check id="news" name="news" checked>News</dot-check>
+          <dot-check id="sw" name="sw" switch>Switch</dot-check>
+        </form>
+        <dot-progress id="bar" value="30" max="60"></dot-progress>
+        <dot-progress id="busy"></dot-progress>
+        <dot-details id="more" summary="More"><dot-text id="inside">Inside</dot-text></dot-details>
+        <dot-chart id="chart" values="1,3,2" labels="a,b,c"></dot-chart>
+        <dot-row id="row" gap="5"><dot-text>L</dot-text><dot-text>R</dot-text></dot-row>
+        <dot-spacer id="gap" size="10"></dot-spacer>
+      </dot-page>`;
+    const root = document.querySelector('dot-page');
+    const $ = (id) => document.getElementById(id);
+    await frames();
+    const lit = (element) => {
+      const box = element.getBoundingClientRect();
+      const doc = new DOMParser().parseFromString(root.screen.toSVG(), 'image/svg+xml');
+      const shift = new DOMMatrix(getComputedStyle(root.shadowRoot.querySelector('canvas')).transform);
+      return [...doc.querySelectorAll('circle')].filter((c) => {
+        const x = Number(c.getAttribute('cx')) + shift.e;
+        const y = Number(c.getAttribute('cy')) + shift.f;
+        return x > box.left && x < box.right && y > box.top && y < box.bottom;
+      }).length;
+    };
+    const height = (id) => $(id).getBoundingClientRect().height;
+    const out = {};
+
+    out.list = [$('list').getAttribute('role'), $('list').children[0].getAttribute('role'), height('list')];
+    out.quote = [$('quote').getAttribute('role'), height('quote'), lit($('quote')) > 20];
+    out.badge = [$('badge').getBoundingClientRect().width, lit($('badge')) > 80];
+
+    // the text field: a real input, drawn in dots
+    const field = $('name');
+    const empty = lit(field);
+    out.input = [field.control.tagName, field.control.getAttribute('aria-label'), height('name')];
+    let changes = 0;
+    field.addEventListener('change', () => changes++);
+    field.control.focus();
+    field.control.value = 'Nessie';
+    field.control.dispatchEvent(new Event('input', { bubbles: true }));
+    field.control.dispatchEvent(new Event('change', { bubbles: true }));
+    await frames();
+    out.typed = [field.value, lit(field) > empty, changes, root.screen.settling === false];
+    field.value = 'Kelpie';
+    out.set = field.control.value;
+
+    // tick boxes
+    const before = lit($('sw'));
+    $('sw').control.click();
+    await frames();
+    out.checks = [$('news').checked, $('sw').checked, lit($('sw')) !== before, $('sw').control.getAttribute('role')];
+    out.form = Object.fromEntries(new FormData($('form')));
+
+    out.progress = [$('bar').getAttribute('role'), $('bar').getAttribute('aria-valuenow'), $('busy').hasAttribute('aria-valuenow'), $('busy').animated];
+    const half = lit($('bar'));
+    $('bar').setAttribute('value', '60');
+    await frames();
+    out.fuller = lit($('bar')) > half * 1.4;
+
+    // details: shut hides what is inside
+    const shut = [$('more').open, $('inside').getBoundingClientRect().height];
+    $('more').shadowRoot.querySelector('button').click();
+    $('more').scrollIntoView();
+    await frames(4);
+    out.details = [shut, $('more').open, $('more').hasAttribute('open'), $('inside').getBoundingClientRect().height, lit($('inside')) > 10];
+
+    $('chart').scrollIntoView();
+    await frames();
+    out.chart = [$('chart').getAttribute('role'), $('chart').getAttribute('aria-label'), lit($('chart')) > 300];
+    const [left, right] = $('row').children;
+    const stacked = right.getBoundingClientRect().top > left.getBoundingClientRect().top;
+    left.style.flexBasis = right.style.flexBasis = '0'; // let two fit in 600 pixels
+    out.row = [stacked, left.getBoundingClientRect().top === right.getBoundingClientRect().top, right.getBoundingClientRect().left - left.getBoundingClientRect().right];
+    out.spacer = height('gap');
+
+    // a backdrop fills the page behind everything
+    $('gap').scrollIntoView();
+    await frames();
+    const blank = lit($('gap'));
+    root.prepend(document.createElement('dot-backdrop'));
+    await frames();
+    out.backdrop = [blank, lit($('gap')) > 100, root.querySelector('dot-backdrop').animated];
+    root.remove();
+
+    // from JSON, a button's action carries the values of the fields
+    let detail = null;
+    const site = dotSite(document.body, {
+      blocks: [
+        { type: 'input', name: 'who', value: 'Nessie', label: 'Who' },
+        { type: 'check', name: 'ok', text: 'Agree', checked: true },
+        { type: 'list', items: ['a', 'b'], ordered: true },
+        { type: 'quote', text: 'q' },
+        { type: 'badge', text: 'b' },
+        { type: 'progress', value: 5, max: 10 },
+        { type: 'details', summary: 's', blocks: [{ type: 'text', text: 't' }] },
+        { type: 'chart', values: [1, 2], labels: ['x', 'y'], kind: 'line' },
+        { type: 'backdrop', strength: 0.2 },
+        { type: 'spacer', size: 3 },
+        { type: 'button', text: 'Go', action: 'go', id: 'go' },
+      ],
+    }, { hash: false, onAction: (d) => (detail = d) });
+    await frames();
+    site.element.querySelector('#go').control.click();
+    out.json = [detail.values, site.element.querySelector('dot-chart').getAttribute('type'), site.element.querySelectorAll('dot-list > div').length];
+    const fails = (block) => {
+      try {
+        dotSite(document.createElement('div'), { blocks: [block] }, { hash: false });
+        return 'no error';
+      } catch (error) {
+        return error.message;
+      }
+    };
+    out.errors = [fails({ type: 'list', items: [] }), fails({ type: 'chart', values: ['a'] }), fails({ type: 'input' })];
+    return out;
+  });
+  assert.deepEqual(out.list, ['list', 'listitem', (4 * 10 - 1) * 4], 'two items on four lines of 23 characters');
+  assert.deepEqual(out.quote, ['blockquote', 36, true]);
+  assert.deepEqual(out.badge, [(3 * 6 - 1 + 6) * 4, true]);
+  assert.deepEqual(out.input, ['INPUT', 'Your name', (15 + 12) * 4]);
+  assert.deepEqual(out.typed, ['Nessie', true, 1, true]);
+  assert.equal(out.set, 'Kelpie');
+  assert.deepEqual(out.checks, [true, true, true, 'switch']);
+  assert.deepEqual(out.form, { name: 'Kelpie', news: 'on', sw: 'on' });
+  assert.deepEqual(out.progress, ['progressbar', '50', false, true]);
+  assert.equal(out.fuller, true);
+  assert.deepEqual(out.details, [[false, 0], true, true, 36, true]);
+  assert.deepEqual(out.chart, ['img', 'Chart: a 1, b 3, c 2', true]);
+  assert.deepEqual(out.row, [true, true, 20], 'wraps when narrow; else side by side, 5 dots apart');
+  assert.equal(out.spacer, 40);
+  assert.deepEqual(out.backdrop, [0, true, true]);
+  assert.deepEqual(out.json, [{ who: 'Nessie', ok: true }, 'line', 2]);
+  assert.match(out.errors[0], /blocks\[0\] \(list\): "items" must be a list of texts/);
+  assert.match(out.errors[1], /\(chart\): "values" must be a list of numbers/);
+  assert.match(out.errors[2], /\(input\): "name" is needed/);
+});
+
 await test('example site: built from one JSON file', async (page) => {
   await page.goto(`${base}/demo/site.html`);
   await page.waitForFunction(() => window.site?.element?.screen);
@@ -1099,7 +1250,7 @@ await test('example site: built from one JSON file', async (page) => {
     location.hash = '#/blocks';
     await new Promise((done) => setTimeout(done, 300));
     const clock = root.querySelector('dot-text[scale="3"]').textContent;
-    root.querySelectorAll('dot-button')[4].control.click(); // Count
+    [...root.querySelectorAll('dot-button')].find((button) => button.textContent === 'Count').control.click();
     return { colours: fills.size, page: window.site.page, clock, count: root.querySelector('#count').textContent };
   });
   assert.ok(out.colours > 50, `the picture is drawn in colour: ${out.colours} colours`);

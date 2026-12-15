@@ -39,6 +39,13 @@
           count += 1;
           site.element.querySelector('#count').textContent = `Count: ${count}`;
         }
+        if (event.detail.name === 'send') {
+          // A button's action comes with what the fields on the page hold.
+          const { name, email, news, dark } = event.detail.values;
+          const text = `Sent: ${name || 'no name'}, ${email || 'no email'}, newsletter ${news ? 'yes' : 'no'}, switch ${dark ? 'on' : 'off'}.`;
+          site.element.querySelector('#sent-text').textContent = text;
+          site.element.querySelector('#sent').hidden = false;
+        }
         if (event.detail.name === 'transition') {
           // How long each dot takes to change: off, soft, or a long smear.
           const steps = [0, 150, 500];

@@ -1,85 +1,415 @@
 {
   "$schema": "../schema/dot-site.schema.json",
   "title": "dot-site",
-  "theme": { "preset": "led", "pitch": 3, "pitchNarrow": 2, "colorMode": "picture", "minSize": 0.12 },
+  "theme": {
+    "preset": "led",
+    "pitch": 3,
+    "pitchNarrow": 2,
+    "colorMode": "picture",
+    "minSize": 0.12
+  },
   "start": "home",
   "nav": [
-    { "text": "Home", "to": "home" },
-    { "text": "Blocks", "to": "blocks" },
-    { "text": "How", "to": "how" }
+    {
+      "text": "Home",
+      "to": "home"
+    },
+    {
+      "text": "Blocks",
+      "to": "blocks"
+    },
+    {
+      "text": "Forms",
+      "to": "forms"
+    },
+    {
+      "text": "How",
+      "to": "how"
+    }
   ],
   "pages": {
     "home": [
-      { "type": "heading", "text": "A website made of dots" },
+      {
+        "type": "heading",
+        "text": "A website made of dots"
+      },
       {
         "type": "text",
         "text": "Every word, picture and button on this page is drawn by one dot screen. The whole site is a single JSON file.",
         "speed": 60,
         "cursor": true
       },
-      { "type": "button", "text": "Fix dots to the window", "action": "grid", "id": "grid" },
-      { "type": "button", "text": "Slow the dots", "action": "transition", "id": "transition" },
-      { "type": "text", "text": "Press it, then scroll: the dots stay still, like the pixels of a display, and the page moves through them.", "id": "grid-note" },
-      { "type": "image", "src": "assets/loch.svg", "alt": "A loch at sunset, with something in the water", "ratio": "16/9" },
+      {
+        "type": "button",
+        "text": "Fix dots to the window",
+        "action": "grid",
+        "id": "grid"
+      },
+      {
+        "type": "button",
+        "text": "Slow the dots",
+        "action": "transition",
+        "id": "transition"
+      },
+      {
+        "type": "text",
+        "text": "Press it, then scroll: the dots stay still, like the pixels of a display, and the page moves through them.",
+        "id": "grid-note"
+      },
+      {
+        "type": "image",
+        "src": "assets/loch.svg",
+        "alt": "A loch at sunset, with something in the water",
+        "ratio": "16/9"
+      },
       {
         "type": "row",
         "blocks": [
           {
             "type": "panel",
             "blocks": [
-              { "type": "heading", "level": 3, "text": "Real HTML" },
-              { "type": "text", "text": "Links, buttons and headings are real ones underneath, so the keyboard and screen readers work." }
+              {
+                "type": "heading",
+                "level": 3,
+                "text": "Real HTML"
+              },
+              {
+                "type": "text",
+                "text": "Links, buttons and headings are real ones underneath, so the keyboard and screen readers work."
+              }
             ]
           },
           {
             "type": "panel",
             "blocks": [
-              { "type": "heading", "level": 3, "text": "One grid" },
-              { "type": "text", "text": "Everything shares one grid of dots that is fixed to the page and scrolls with it." }
+              {
+                "type": "heading",
+                "level": 3,
+                "text": "One grid"
+              },
+              {
+                "type": "text",
+                "text": "Everything shares one grid of dots that is fixed to the page and scrolls with it."
+              }
             ]
           }
         ]
       },
-      { "type": "button", "text": "See the blocks", "to": "blocks" },
-      { "type": "button", "text": "The code", "href": "https://github.com/JoniBach/dot-screen", "newTab": true }
+      {
+        "type": "button",
+        "text": "See the blocks",
+        "to": "blocks"
+      },
+      {
+        "type": "button",
+        "text": "The code",
+        "href": "https://github.com/JoniBach/dot-screen",
+        "newTab": true
+      }
     ],
     "blocks": [
-      { "type": "heading", "text": "Blocks" },
-      { "type": "text", "text": "Each block in the JSON becomes one component." },
-      { "type": "rule" },
-      { "type": "heading", "level": 2, "text": "Text" },
-      { "type": "text", "text": "Text is set in a 5 x 7 dot matrix font. It wraps to the width it is given, and a blank line starts a new paragraph.\n\nHeadings shrink to fit narrow screens." },
-      { "type": "text", "scale": 2, "text": "Any block of text can be larger." },
-      { "type": "rule", "dashed": true },
-      { "type": "heading", "level": 2, "text": "Buttons" },
-      { "type": "button", "text": "Show the note", "toggle": "note" },
-      { "type": "button", "text": "Count", "action": "count" },
-      { "type": "button", "text": "Disabled", "disabled": true },
-      { "type": "panel", "id": "note", "hidden": true, "dashed": true, "blocks": [
-        { "type": "text", "text": "A button can show, hide or toggle another block by its id. No script is needed for that." }
-      ] },
-      { "type": "text", "id": "count", "text": "Count: 0" },
-      { "type": "rule", "dashed": true },
-      { "type": "heading", "level": 2, "text": "Your own blocks" },
-      { "type": "text", "text": "This clock is a block type defined in ten lines of script, then placed from the JSON like any other." },
-      { "type": "clock" }
+      {
+        "type": "heading",
+        "text": "Blocks"
+      },
+      {
+        "type": "text",
+        "text": "Each block in the JSON becomes one component."
+      },
+      {
+        "type": "rule"
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Text"
+      },
+      {
+        "type": "text",
+        "text": "Text is set in a 5 x 7 dot matrix font. It wraps to the width it is given, and a blank line starts a new paragraph.\n\nHeadings shrink to fit narrow screens."
+      },
+      {
+        "type": "text",
+        "scale": 2,
+        "text": "Any block of text can be larger."
+      },
+      {
+        "type": "rule",
+        "dashed": true
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Buttons"
+      },
+      {
+        "type": "button",
+        "text": "Show the note",
+        "toggle": "note"
+      },
+      {
+        "type": "button",
+        "text": "Count",
+        "action": "count"
+      },
+      {
+        "type": "button",
+        "text": "Disabled",
+        "disabled": true
+      },
+      {
+        "type": "panel",
+        "id": "note",
+        "hidden": true,
+        "dashed": true,
+        "blocks": [
+          {
+            "type": "text",
+            "text": "A button can show, hide or toggle another block by its id. No script is needed for that."
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "id": "count",
+        "text": "Count: 0"
+      },
+      {
+        "type": "rule",
+        "dashed": true
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Lists and quotes"
+      },
+      {
+        "type": "list",
+        "items": [
+          "Each item wraps under itself, clear of its bullet",
+          "Add \"ordered\": true for numbers",
+          "Any text can go in an item"
+        ]
+      },
+      {
+        "type": "quote",
+        "text": "A quote is set in from a bar down its left side."
+      },
+      {
+        "type": "row",
+        "blocks": [
+          {
+            "type": "badge",
+            "text": "NEW"
+          },
+          {
+            "type": "badge",
+            "text": "3 left"
+          },
+          {
+            "type": "badge",
+            "text": "v0.4"
+          }
+        ]
+      },
+      {
+        "type": "rule",
+        "dashed": true
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Showing numbers"
+      },
+      {
+        "type": "chart",
+        "values": [
+          3,
+          5,
+          2,
+          8,
+          6,
+          9,
+          4
+        ],
+        "labels": [
+          "Mon",
+          "Tue",
+          "Wed",
+          "Thu",
+          "Fri",
+          "Sat",
+          "Sun"
+        ],
+        "alt": "Sailings a day this week"
+      },
+      {
+        "type": "chart",
+        "kind": "line",
+        "values": [
+          2,
+          3,
+          3,
+          5,
+          8,
+          7,
+          9,
+          12
+        ],
+        "ratio": "5/1",
+        "alt": "Visitors rising over eight weeks"
+      },
+      {
+        "type": "text",
+        "text": "A progress bar with a value, and one with none, which shows work going on:"
+      },
+      {
+        "type": "progress",
+        "value": 65
+      },
+      {
+        "type": "progress"
+      },
+      {
+        "type": "details",
+        "summary": "Open me for more",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Anything can go in here: text, pictures, more blocks. The heading is a real button, so it works from the keyboard."
+          }
+        ]
+      },
+      {
+        "type": "rule",
+        "dashed": true
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Your own blocks"
+      },
+      {
+        "type": "text",
+        "text": "This clock is a block type defined in ten lines of script, then placed from the JSON like any other."
+      },
+      {
+        "type": "clock"
+      }
     ],
     "how": [
-      { "type": "heading", "text": "How it is made" },
-      { "type": "text", "text": "The page is three thin layers. Each one works without the one above." },
-      { "type": "panel", "blocks": [
-        { "type": "heading", "level": 3, "text": "1. dot-screen" },
-        { "type": "text", "text": "The engine: it turns any picture into a grid of circles." }
-      ] },
-      { "type": "panel", "blocks": [
-        { "type": "heading", "level": 3, "text": "2. dot-ui" },
-        { "type": "text", "text": "Components: plain custom elements such as dot-heading and dot-button, for any HTML page or framework." }
-      ] },
-      { "type": "panel", "blocks": [
-        { "type": "heading", "level": 3, "text": "3. dot-site" },
-        { "type": "text", "text": "The constructor: it builds those components from a JSON file, with pages and simple actions." }
-      ] },
-      { "type": "button", "text": "Back home", "to": "home" }
+      {
+        "type": "backdrop",
+        "strength": 0.35
+      },
+      {
+        "type": "heading",
+        "text": "How it is made"
+      },
+      {
+        "type": "text",
+        "text": "The page is three thin layers. Each one works without the one above."
+      },
+      {
+        "type": "panel",
+        "blocks": [
+          {
+            "type": "heading",
+            "level": 3,
+            "text": "1. dot-screen"
+          },
+          {
+            "type": "text",
+            "text": "The engine: it turns any picture into a grid of circles."
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "blocks": [
+          {
+            "type": "heading",
+            "level": 3,
+            "text": "2. dot-ui"
+          },
+          {
+            "type": "text",
+            "text": "Components: plain custom elements such as dot-heading and dot-button, for any HTML page or framework."
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "blocks": [
+          {
+            "type": "heading",
+            "level": 3,
+            "text": "3. dot-site"
+          },
+          {
+            "type": "text",
+            "text": "The constructor: it builds those components from a JSON file, with pages and simple actions."
+          }
+        ]
+      },
+      {
+        "type": "button",
+        "text": "Back home",
+        "to": "home"
+      }
+    ],
+    "forms": [
+      {
+        "type": "heading",
+        "text": "Forms"
+      },
+      {
+        "type": "text",
+        "text": "These are real fields. Type in them, tab between them, and paste: the dots follow."
+      },
+      {
+        "type": "input",
+        "name": "name",
+        "label": "Your name",
+        "placeholder": "Type here"
+      },
+      {
+        "type": "input",
+        "name": "email",
+        "label": "Email",
+        "kind": "email",
+        "placeholder": "you@example.com"
+      },
+      {
+        "type": "check",
+        "name": "news",
+        "text": "Send me the newsletter",
+        "checked": true
+      },
+      {
+        "type": "check",
+        "name": "dark",
+        "text": "A switch",
+        "switch": true
+      },
+      {
+        "type": "button",
+        "text": "Send",
+        "action": "send"
+      },
+      {
+        "type": "panel",
+        "id": "sent",
+        "hidden": true,
+        "dashed": true,
+        "blocks": [
+          {
+            "type": "text",
+            "id": "sent-text",
+            "text": "Nothing sent yet."
+          }
+        ]
+      }
     ]
   }
 }

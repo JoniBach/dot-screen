@@ -204,6 +204,33 @@
           "$ref": "#/$defs/spacer"
         },
         {
+          "$ref": "#/$defs/backdrop"
+        },
+        {
+          "$ref": "#/$defs/quote"
+        },
+        {
+          "$ref": "#/$defs/list"
+        },
+        {
+          "$ref": "#/$defs/badge"
+        },
+        {
+          "$ref": "#/$defs/input"
+        },
+        {
+          "$ref": "#/$defs/check"
+        },
+        {
+          "$ref": "#/$defs/progress"
+        },
+        {
+          "$ref": "#/$defs/details"
+        },
+        {
+          "$ref": "#/$defs/chart"
+        },
+        {
           "$ref": "#/$defs/custom"
         }
       ]
@@ -403,7 +430,7 @@
         },
         "action": {
           "type": "string",
-          "description": "A name sent to your script in a dot-action event."
+          "description": "A name sent to your script in a dot-action event, with the values of the fields on the page."
         },
         "scale": {
           "type": "integer",
@@ -497,6 +524,10 @@
           "items": {
             "$ref": "#/$defs/block"
           }
+        },
+        "gap": {
+          "type": "number",
+          "description": "Dots between the blocks. Default 8."
         }
       },
       "required": [
@@ -544,7 +575,16 @@
               "rule",
               "panel",
               "row",
-              "spacer"
+              "spacer",
+              "backdrop",
+              "quote",
+              "list",
+              "badge",
+              "input",
+              "check",
+              "progress",
+              "details",
+              "chart"
             ]
           }
         }
@@ -552,6 +592,350 @@
       "required": [
         "type"
       ]
+    },
+    "backdrop": {
+      "type": "object",
+      "description": "A picture, video or pattern behind the whole page. Put it first.",
+      "properties": {
+        "type": {
+          "const": "backdrop"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "src": {
+          "type": "string",
+          "description": "A picture or video. Without one, a pattern of drifting lights."
+        },
+        "pattern": {
+          "enum": [
+            "drift"
+          ]
+        },
+        "strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "How bright it is. Default 0.5."
+        },
+        "fit": {
+          "enum": [
+            "cover",
+            "contain"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "quote": {
+      "type": "object",
+      "description": "Text set in from a bar down its left side.",
+      "properties": {
+        "type": {
+          "const": "quote"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "text": {
+          "type": "string"
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cursor": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "list": {
+      "type": "object",
+      "description": "A list.",
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "ordered": {
+          "type": "boolean",
+          "description": "Numbers in place of bullets."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "badge": {
+      "type": "object",
+      "description": "A short label on a solid block.",
+      "properties": {
+        "type": {
+          "const": "badge"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "input": {
+      "type": "object",
+      "description": "A one-line text field.",
+      "properties": {
+        "type": {
+          "const": "input"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name its value is sent under."
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "email",
+            "password",
+            "number",
+            "search",
+            "tel",
+            "url"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "check": {
+      "type": "object",
+      "description": "A tick box.",
+      "properties": {
+        "type": {
+          "const": "check"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "The label."
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "switch": {
+          "type": "boolean",
+          "description": "Draw it as a sliding switch."
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "progress": {
+      "type": "object",
+      "description": "A progress bar.",
+      "properties": {
+        "type": {
+          "const": "progress"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "value": {
+          "type": "number",
+          "description": "Leave out to show work going on."
+        },
+        "max": {
+          "type": "number",
+          "description": "Default 100."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "details": {
+      "type": "object",
+      "description": "A heading that opens and closes the blocks under it.",
+      "properties": {
+        "type": {
+          "const": "details"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "summary": {
+          "type": "string",
+          "description": "The heading that opens and closes it."
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "chart": {
+      "type": "object",
+      "description": "A small chart.",
+      "properties": {
+        "type": {
+          "const": "chart"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "enum": [
+            "bars",
+            "line"
+          ]
+        },
+        "alt": {
+          "type": "string",
+          "description": "What the chart shows, for people who cannot see it."
+        },
+        "ratio": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "values"
+      ],
+      "additionalProperties": false
     }
   }
 }

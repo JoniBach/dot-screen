@@ -46,6 +46,8 @@ export interface ActionDetail {
   name: string;
   block: Block;
   element: HTMLElement;
+  /** What the named fields on the page hold: text for an input, true or false for a check. */
+  values: Record<string, string | boolean>;
   site: Site;
 }
 

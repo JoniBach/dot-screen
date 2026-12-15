@@ -405,6 +405,22 @@ with it.
 | `<dot-button>` | `href`, `target`, `scale`, `current`, `disabled` | a button, or with `href` a link; it fills on hover and focus |
 | `<dot-rule>` | `dashed`, `weight` | a line across |
 | `<dot-panel>` | `dashed` | a box with a border of dots |
+| `<dot-row>` | `gap` | its children side by side, wrapping on narrow screens |
+| `<dot-spacer>` | `size` | empty space, in dots |
+| `<dot-backdrop>` | `src`, `pattern`, `strength`, `fit` | a picture, video or drifting pattern behind the whole page; put it first |
+| `<dot-quote>` | those of `<dot-text>` | text set in from a bar down its left |
+| `<dot-list>` | `ordered`, `scale` | a list; each child element is an item |
+| `<dot-badge>` | | a short label on a solid block |
+| `<dot-input>` | `name`, `value`, `label`, `placeholder`, `type`, `required`, `disabled` | a one-line text field |
+| `<dot-check>` | `name`, `checked`, `switch`, `disabled` | a tick box, or a sliding switch |
+| `<dot-progress>` | `value`, `max` | a progress bar; with no value it shows work going on |
+| `<dot-details>` | `summary`, `open` | a heading that opens and closes what is under it |
+| `<dot-chart>` | `values`, `labels`, `type`, `alt`, `ratio` | a bar or line chart |
+
+The form fields hold real `<input>` elements, so typing, pasting, a phone's
+keyboard and the tab key all work, and inside a `<form>` they are sent with it
+under their `name`. `input.value` and `check.checked` read and set them, and
+both send `change` events.
 
 The themes are `led` (white on black), `paper` (ink on cream), `amber` and
 `terminal`; `color` and `paper` override their colours. `pitch-narrow` is the
@@ -457,8 +473,17 @@ Each block becomes one component, so JSON and HTML can do the same things.
 | `button` | `text`, and what it does (below), `scale`, `disabled` |
 | `rule` | `dashed`, `weight` |
 | `panel` | `blocks`, `dashed` |
-| `row` | `blocks`: side by side, wrapping on narrow screens |
+| `row` | `blocks`: side by side, wrapping on narrow screens; `gap` |
 | `spacer` | `size` in dots |
+| `backdrop` | `src`, `pattern`, `strength`, `fit` |
+| `quote` | `text`, `scale` |
+| `list` | `items` (a list of texts), `ordered`, `scale` |
+| `badge` | `text` |
+| `input` | `name`, `label`, `value`, `placeholder`, `kind` (text, email, password, …), `required`, `disabled` |
+| `check` | `name`, `text`, `checked`, `switch`, `disabled` |
+| `progress` | `value`, `max` |
+| `details` | `summary`, `blocks`, `open` |
+| `chart` | `values`, `labels`, `kind` (bars or line), `alt`, `ratio` |
 
 Any block can have an `id`, and `hidden: true` to start hidden.
 
@@ -469,7 +494,7 @@ A button does one of a small fixed set of things:
 | `to: 'book'` | goes to that page |
 | `href: 'https://…'` | opens a web address (`newTab: true` for a new tab) |
 | `show`, `hide`, `toggle` | shows or hides the block with that `id` |
-| `action: 'name'` | tells your script, and does nothing itself |
+| `action: 'name'` | tells your script, and does nothing itself; the event carries the values of the page's fields |
 
 - **Pages** are kept in the address as `#/book`, so the back button works and
   no server set-up is needed. `nav` is a row of buttons shown on every page.
@@ -487,11 +512,15 @@ A button does one of a small fixed set of things:
 
 JSON holds content; behaviour stays in ordinary script, in two ways.
 
-A button with an `action` sends an event:
+A button with an `action` sends an event, with what the named fields on the
+page hold at that moment:
 
 ```js
 site.element.addEventListener('dot-action', (event) => {
-  if (event.detail.name === 'count') counter.textContent = `Count: ${++count}`;
+  if (event.detail.name === 'send') {
+    const { email, news } = event.detail.values; // text for an input, true or false for a check
+    subscribe(email, news);
+  }
 });
 ```
 
@@ -509,7 +538,7 @@ defineBlock('clock', () => {
 // in the JSON: { "type": "clock" }
 ```
 
-`demo/site.html` and `demo/site.json` are a three-page example using both.
+`demo/site.html` and `demo/site.json` are a four-page example using both.
 
 ### Limits of this first version
 
@@ -520,7 +549,7 @@ defineBlock('clock', () => {
 - Pictures must be on the same site or served with CORS headers.
 - A page built from JSON is empty until the script runs, so search engines
   that do not run scripts see nothing.
-- There are no form fields yet.
+- Form fields so far are the one-line text field and the tick box.
 
 ## How it works
 
