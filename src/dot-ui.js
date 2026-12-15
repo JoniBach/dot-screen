@@ -21,11 +21,14 @@ import { printable, textSource, wrapLines } from './dot-text.js';
 /** Theme presets: the dot colour, the page colour, and whether dots are ink. */
 export const themes = {
   led: { color: '#ffffff', paper: '#000000', invert: false },
-  paper: { color: '#16130f', paper: '#f4efe6', invert: true },
-  amber: { color: '#ffb000', paper: '#120900', invert: false },
+  // Dark dots on light paper need to nearly join before the text has the
+  // contrast of print, so this preset draws them larger.
+  paper: { color: '#16130f', paper: '#f4efe6', invert: true, dotSize: 1.15 },
+  amber: { color: '#ffb000', paper: '#120900', invert: false, dotSize: 1 }, // 7:1 needs the dots to touch
   terminal: { color: '#7dff9b', paper: '#020f07', invert: false },
 };
 
+const SOLID_DOT = 1.3; // a dot this wide covers nearly all of its cell and joins its neighbours
 const GLYPH_ADVANCE = 6; // dots from one character to the next, at scale 1
 const LINE_ADVANCE = 10; // dots from one line to the next, at scale 1
 const LINE_HEIGHT = 9; // dots a line is tall, with its descenders
@@ -43,6 +46,32 @@ const number = (value, fallback) => {
   return value !== null && value !== '' && Number.isFinite(n) ? n : fallback;
 };
 
+const prefers = (query) => typeof matchMedia === 'function' && matchMedia(query).matches;
+const READER_SETTINGS = ['(prefers-reduced-motion: reduce)', '(prefers-contrast: more)', '(forced-colors: active)'];
+
+const READER_CHOICES = [
+  ['motion', 'reduce', 'full'],
+  ['contrast', 'more', 'normal'],
+];
+
+/**
+ * Whether to keep still: nothing moves unless the reader starts it. The
+ * page's `motion` attribute says so ("reduce" or "full"), or else the
+ * reader's own setting on their device.
+ */
+const stillPlease = (page) => {
+  const motion = page?.getAttribute?.('motion');
+  return motion === 'reduce' || (motion !== 'full' && prefers(READER_SETTINGS[0]));
+};
+
+/** Whether to draw for the most contrast: the page's `contrast` attribute, or the reader's setting. */
+const boldPlease = (page) => {
+  const contrast = page?.getAttribute?.('contrast');
+  return (
+    contrast === 'more' || (contrast !== 'normal' && (prefers(READER_SETTINGS[1]) || prefers(READER_SETTINGS[2])))
+  );
+};
+
 // ---- the page ---------------------------------------------------------------
 
 /**
@@ -52,7 +81,11 @@ const number = (value, fallback) => {
  * dot-size, min-size, invert, grid, transition (milliseconds a dot takes to
  * change, which smears movement and softens scrolling), cursor and scrollbar
  * (draw the mouse pointer, and the window's scroll bar, in dots in place of
- * the browser's own; "auto" or no attribute leaves the browser's).
+ * the browser's own; "auto" or no attribute leaves the browser's), motion
+ * ("reduce" stops whatever moves by itself, "full" lets it move; by default
+ * the reader's own device setting decides) and contrast ("more" joins the
+ * dots into solid strokes, "normal" does not; by default the reader's device
+ * setting decides).
  *
  * grid="page" (the default) fixes the dots to the document, so they scroll
  * with it like print on paper. grid="window" fixes them to the window, as the
@@ -75,6 +108,8 @@ export class DotPage extends HTMLElementBase {
     'transition',
     'cursor',
     'scrollbar',
+    'motion',
+    'contrast',
   ];
 
   #parts = new Set();
@@ -111,6 +146,8 @@ export class DotPage extends HTMLElementBase {
   #wideAt = 0; // the window's width when #tallest was last started
   #tallest = 0; // the tallest the window has been at that width
   #colour = null; // whether the screen is in colour: the theme's wish, or any part's
+  #watched = [];
+  #onSetting = () => this.attributeChangedCallback();
   #onChange = () => {
     // Crossing the narrow width changes the pitch, and so every layout.
     if (this.pitch !== this.#pitchDrawn) this.attributeChangedCallback();
@@ -159,12 +196,41 @@ export class DotPage extends HTMLElementBase {
     addEventListener('resize', this.#onChange);
     for (const type of ['pointermove', 'pointerdown']) addEventListener(type, this.#onPointer, { passive: true });
     document.documentElement.addEventListener('pointerleave', this.#onPointer);
+    // Follow the reader's settings for movement and contrast as they change.
+    this.#watched = typeof matchMedia === 'function' ? READER_SETTINGS.map((query) => matchMedia(query)) : [];
+    for (const setting of this.#watched) setting.addEventListener?.('change', this.#onSetting);
     this.#bar = this.shadowRoot.querySelector('.bar');
     if (!this.#bar.dataset.ready) this.#wireBar();
     this.#applyChrome();
     for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
       this.addEventListener(type, (event) => this.#tipFor(event));
     }
+    // Anything with data-motion or data-contrast is a switch for the reader:
+    // "toggle", or the value to set. What they choose is kept for next time.
+    this.addEventListener('click', (event) => {
+      const asked = event.target.closest?.('[data-motion],[data-contrast]');
+      if (!asked || asked.hasAttribute('disabled')) return;
+      for (const [name, on, off] of READER_CHOICES) {
+        const want = asked.dataset[name];
+        if (want === undefined) continue;
+        const value = want === 'toggle' ? (this.reader[name] === on ? off : on) : want;
+        this.setAttribute(name, value);
+        try {
+          localStorage.setItem(`dot-ui:${name}`, value);
+        } catch {
+          // Nowhere to keep it: it lasts for this visit.
+        }
+      }
+    });
+    for (const [name, on, off] of READER_CHOICES) {
+      try {
+        const kept = localStorage.getItem(`dot-ui:${name}`);
+        if ((kept === on || kept === off) && !this.hasAttribute(name)) this.setAttribute(name, kept);
+      } catch {
+        // No storage: the device's settings decide.
+      }
+    }
+    requestAnimationFrame(() => this.#markSwitches());
     this.invalidate();
   }
 
@@ -173,6 +239,7 @@ export class DotPage extends HTMLElementBase {
     removeEventListener('resize', this.#onChange);
     for (const type of ['pointermove', 'pointerdown']) removeEventListener(type, this.#onPointer);
     document.documentElement.removeEventListener('pointerleave', this.#onPointer);
+    for (const setting of this.#watched) setting.removeEventListener?.('change', this.#onSetting);
     this.#pointer = null;
     cancelAnimationFrame(this.#frameRequest);
     this.#frameRequest = 0;
@@ -187,6 +254,7 @@ export class DotPage extends HTMLElementBase {
     this.#colour = null;
     this.#applyTheme();
     this.#applyChrome();
+    this.#markSwitches();
     this.#screen.set(this.#screenOptions());
     for (const part of this.#parts) part.layout();
     this.invalidate();
@@ -203,16 +271,29 @@ export class DotPage extends HTMLElementBase {
   get theme() {
     const preset = themes[this.getAttribute('theme')] ?? themes.led;
     const invert = this.getAttribute('invert');
+    const { motion, contrast } = this.reader;
+    const dotSize = number(this.getAttribute('dot-size'), preset.dotSize ?? 0.9);
     return {
       color: this.getAttribute('color') || preset.color,
       paper: this.getAttribute('paper') || preset.paper,
       invert: invert === null ? preset.invert : invert !== 'false',
       mode: this.getAttribute('mode') || 'size',
       colorMode: this.getAttribute('color-mode') || 'mono',
-      dotSize: number(this.getAttribute('dot-size'), 0.9),
-      minSize: number(this.getAttribute('min-size'), 0),
-      transition: Math.max(0, number(this.getAttribute('transition'), 0)),
+      // For more contrast the dots grow until they join, so that a stroke is
+      // a solid line, and the faint dots of an empty page are left out.
+      dotSize: contrast === 'more' ? Math.max(SOLID_DOT, dotSize) : dotSize,
+      minSize: contrast === 'more' ? 0 : number(this.getAttribute('min-size'), 0),
+      transition: motion === 'reduce' ? 0 : Math.max(0, number(this.getAttribute('transition'), 0)),
     };
+  }
+
+  /**
+   * What the reader is given: `motion` is "reduce" or "full", `contrast` is
+   * "more" or "normal". Each is the page's attribute of that name, or else
+   * the reader's own setting on their device.
+   */
+  get reader() {
+    return { motion: stillPlease(this) ? 'reduce' : 'full', contrast: boldPlease(this) ? 'more' : 'normal' };
   }
 
   /** The element that holds the page's content, whose width is the room there is. */
@@ -243,6 +324,19 @@ export class DotPage extends HTMLElementBase {
   reorder() {
     this.#ordered = null;
     this.invalidate();
+  }
+
+  /** Tell screen readers which of the reader's switches are on. */
+  #markSwitches() {
+    const reader = this.reader;
+    for (const [name, on] of READER_CHOICES) {
+      for (const element of this.querySelectorAll(`[data-${name}="toggle"]`)) {
+        const pressed = String(reader[name] === on);
+        if (element.localName === 'dot-button') {
+          if (element.getAttribute('pressed') !== pressed) element.setAttribute('pressed', pressed);
+        } else element.setAttribute('aria-pressed', pressed);
+      }
+    }
   }
 
   get #cursorOn() {
@@ -353,7 +447,7 @@ export class DotPage extends HTMLElementBase {
     if (pointer) {
       const cell = (x, y) => [Math.floor((x - left) / pitch), Math.floor((y - top) / pitch)];
       const age = this.#press ? now - this.#press.at : Infinity;
-      if (age < RIPPLE_TIME) {
+      if (age < RIPPLE_TIME && !stillPlease(this)) {
         // A press sends out a ring of dots.
         const [col, row] = cell(this.#press.x, this.#press.y);
         const radius = 2 + (Math.max(0, age) / RIPPLE_TIME) * 6;
@@ -374,10 +468,10 @@ export class DotPage extends HTMLElementBase {
   }
 
   /** Show a short message at the foot of the window. */
-  toast(text, { time = 4000 } = {}) {
+  toast(text, { time } = {}) {
     const toast = document.createElement('dot-toast');
     toast.textContent = text;
-    toast.setAttribute('time', String(time));
+    if (time !== undefined) toast.setAttribute('time', String(time));
     this.shadowRoot.append(toast);
     return toast;
   }
@@ -471,8 +565,9 @@ export class DotPage extends HTMLElementBase {
       // The dots stay put and the page slides through them by parts of a
       // cell. Once scrolling stops, ease it onto the nearest whole cell so
       // that everything at rest is sharp.
+      // (A reader who asked for less movement gets whole cells throughout.)
       const idle = now - this.#scrolledAt;
-      const ease = Math.min(1, Math.max(0, (idle - 60) / 140));
+      const ease = stillPlease(this) ? 1 : Math.min(1, Math.max(0, (idle - 60) / 140));
       const settle = ease * ease * (3 - 2 * ease);
       const at = (scroll) => scroll / pitch + (Math.round(scroll / pitch) - scroll / pitch) * settle;
       firstCol = at(scrollX);
@@ -754,6 +849,22 @@ export class DotPart extends HTMLElementBase {
 }
 
 const HOST = ':host([hidden]){display:none!important}';
+const TARGET = 44; // CSS pixels: the least a thing to press should measure (WCAG 2.5.5)
+
+/**
+ * Styles for a control that is `rows` dots tall (and `cols` wide, if that
+ * matters) so that it can be pressed over at least 44 by 44 pixels: where
+ * it is drawn smaller than that, its edges reach out evenly past what is
+ * drawn. Nothing that is seen moves.
+ */
+const reach = (rows, cols) => {
+  const spare = (dots) => `max(0px,calc((${TARGET}px - var(--dot,3px)*${dots})/2))`;
+  const along = (axis, dots) => `padding-${axis}:${spare(dots)};margin-${axis}:calc(-1*${spare(dots)});`;
+  return `box-sizing:content-box;${along('block', rows)}${cols ? along('inline', cols) : ''}`;
+};
+
+/** The dots a row of choices needs to be 44 pixels from the next. */
+const rowStep = (pitch, least) => Math.max(least, Math.ceil(TARGET / pitch));
 const SPACE_BELOW = 'margin:0 0 calc(var(--dot,3px)*6)';
 // Kept in the page for screen readers and search engines, but not shown.
 const UNSEEN =
@@ -940,8 +1051,9 @@ export class DotText extends DotPart {
       scale,
       weight: this.getAttribute('weight') || this.defaultWeight,
       align: this.getAttribute('align') || 'left',
-      speed: number(this.getAttribute('speed'), 0),
-      cursor: this.hasAttribute('cursor'),
+      // Typing out and a blinking cursor are movement nobody asked for.
+      speed: stillPlease(this.page) ? 0 : number(this.getAttribute('speed'), 0),
+      cursor: this.hasAttribute('cursor') && !stillPlease(this.page),
       backdrop: this.getAttribute('backdrop') || 'none',
       margin: this.getAttribute('margin'),
     });
@@ -1051,7 +1163,12 @@ export class DotText extends DotPart {
   }
 
   get animated() {
-    return this.#source.printing || this.hasAttribute('cursor');
+    return this.#source.printing || (this.hasAttribute('cursor') && !stillPlease(this.page));
+  }
+
+  /** The size the text is drawn at: its `scale`, or less where that does not fit. */
+  get drawnScale() {
+    return this.#scale;
   }
 }
 
@@ -1126,7 +1243,8 @@ export class DotImage extends DotPart {
       // By itself a video is a moving picture: silent, and round and round.
       // `manual` leaves it still, for something else to play (<dot-video>).
       const moving = !this.hasAttribute('manual');
-      Object.assign(media, { muted: moving, loop: moving, autoplay: moving, playsInline: true, preload: 'auto' });
+      const plays = moving && !stillPlease(this.page);
+      Object.assign(media, { muted: moving, loop: moving, autoplay: plays, playsInline: true, preload: 'auto' });
       media.setAttribute('aria-label', this.getAttribute('alt') ?? '');
       for (const type of ['loadeddata', 'seeked', 'play', 'pause']) {
         media.addEventListener(type, () => this.page?.invalidate());
@@ -1226,12 +1344,13 @@ export class DotImage extends DotPart {
 /**
  * <dot-button>: a button, or with href a link. The label is its text.
  * Attributes: href, target, scale, current (drawn filled, for "you are here"),
+ * pressed ("true" or "false", for a switch: filled while it is on),
  * disabled, icon (one of the icons, before the label or alone), label (said by
  * screen readers, for a button that is only an icon). It is a real <button> or <a>, so clicks, the keyboard and screen
  * readers work as usual.
  */
 export class DotButton extends DotPart {
-  static observedAttributes = ['href', 'target', 'scale', 'current', 'disabled', 'icon', 'label'];
+  static observedAttributes = ['href', 'target', 'scale', 'current', 'pressed', 'disabled', 'icon', 'label'];
 
   #label = textSource({ padding: 0, follow: false, backdrop: 'none' });
   #control = null;
@@ -1247,8 +1366,8 @@ export class DotButton extends DotPart {
     this.attachShadow({ mode: 'open' }).innerHTML =
       '<style>:host{display:inline-block;position:relative;vertical-align:top;' +
       `margin:0 calc(var(--dot,3px)*4) calc(var(--dot,3px)*4) 0}${HOST}` +
-      'a,button{position:absolute;inset:0;display:block;width:100%;height:100%;box-sizing:border-box;' +
-      'margin:0;padding:0;border:0;opacity:0;font:inherit;cursor:pointer}' +
+      'a,button{position:absolute;inset:0;display:block;width:100%;height:100%;' +
+      `margin:0;padding:0;border:0;opacity:0;font:inherit;cursor:pointer;${reach('var(--rows,15)', 'var(--cols,15)')}}` +
       'button:disabled{cursor:default}</style>';
     const state = (name, value) => () => {
       if (name === 'hover') this.#hover = value;
@@ -1290,6 +1409,10 @@ export class DotButton extends DotPart {
     super.attributeChangedCallback();
   }
 
+  get #on() {
+    return this.hasAttribute('pressed') && this.getAttribute('pressed') !== 'false';
+  }
+
   /** The real <a> or <button> inside. */
   get control() {
     return this.#control;
@@ -1323,6 +1446,10 @@ export class DotButton extends DotPart {
     }
     if (this.hasAttribute('current')) control.setAttribute('aria-current', 'page');
     else control.removeAttribute('aria-current');
+    // A switch says whether it is on: pressed="true" or "false".
+    const pressed = this.getAttribute('pressed');
+    if (pressed === null) control.removeAttribute('aria-pressed');
+    else control.setAttribute('aria-pressed', String(pressed !== 'false'));
   }
 
   layout() {
@@ -1358,6 +1485,8 @@ export class DotButton extends DotPart {
     this.#label.set({ text, scale, wrap: lines.length > 1 });
     this.style.width = `${this.#box.cols * pitch}px`;
     this.style.height = `${this.#box.rows * pitch}px`;
+    this.style.setProperty('--rows', this.#box.rows);
+    this.style.setProperty('--cols', this.#box.cols);
   }
 
   paintDots({ over, now }) {
@@ -1367,7 +1496,8 @@ export class DotButton extends DotPart {
     const name = this.getAttribute('icon');
     const disabled = this.hasAttribute('disabled');
     const filled =
-      !disabled && (this.hasAttribute('current') || this.#hover || this.#focus || this.#pressed);
+      !disabled &&
+      (this.hasAttribute('current') || this.#on || this.#hover || this.#focus || this.#pressed);
 
     over.fillStyle = CLEAR;
     over.fillRect(0, 0, cols, rows);
@@ -1796,8 +1926,8 @@ export class DotInput extends DotPart {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
       `<style>:host{display:block;position:relative;max-width:calc(var(--dot,3px)*160);${SPACE_BELOW}}${HOST}` +
-      'input{position:absolute;left:0;width:100%;box-sizing:border-box;margin:0;padding:0;border:0;' +
-      `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;font-size:16px}</style>`;
+      'input{position:absolute;left:0;width:100%;margin:0;padding:0;border:0;' +
+      `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;font-size:16px;${reach(FIELD_ROWS)}}</style>`;
     this.shadowRoot.append(this.#input);
     try {
       this.#internals = this.attachInternals();
@@ -1923,14 +2053,14 @@ export class DotInput extends DotPart {
     } else if (!this.#focused) {
       drawLine(over, (this.getAttribute('placeholder') ?? '').slice(0, room), 4, top + 4, 1, 0.3);
     }
-    if (this.#focused && Math.floor(now / 500) % 2 === 0) {
+    if (this.#focused && (stillPlease(this.page) || Math.floor(now / 500) % 2 === 0)) {
       over.fillStyle = INK;
       over.fillRect(4 + (caret - first) * GLYPH_ADVANCE, top + 4, 5, 7);
     }
   }
 
   get animated() {
-    return this.#focused; // the caret blinks
+    return this.#focused && !stillPlease(this.page); // the caret blinks
   }
 }
 
@@ -1952,8 +2082,8 @@ export class DotCheck extends DotPart {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
       `<style>:host{display:block;position:relative;${SPACE_BELOW}}${HOST}` +
-      'label{position:absolute;inset:0;cursor:pointer}' +
-      'input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}' +
+      `label{position:absolute;inset:0;cursor:pointer;${reach(11)}}` +
+      `input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;${reach(11)}}` +
       `${UNSEEN}</style><label></label>`;
     const label = this.shadowRoot.querySelector('label');
     const words = document.createElement('span');
@@ -2090,7 +2220,7 @@ export class DotProgress extends DotPart {
     if (share === null) {
       const width = Math.max(4, Math.round(inner / 5));
       const travel = inner - width;
-      const phase = (now / 1400) % 2;
+      const phase = stillPlease(this.page) ? 0.5 : (now / 1400) % 2;
       over.fillRect(2 + travel * (phase < 1 ? phase : 2 - phase), 2, width, rows - 4);
     } else {
       over.fillRect(2, 2, Math.round(inner * share), rows - 4);
@@ -2098,7 +2228,7 @@ export class DotProgress extends DotPart {
   }
 
   get animated() {
-    return this.#share === null;
+    return this.#share === null && !stillPlease(this.page);
   }
 }
 
@@ -2118,8 +2248,8 @@ export class DotDetails extends DotPart {
     super();
     this.attachShadow({ mode: 'open' }).innerHTML =
       `<style>:host{display:block;position:relative;${SPACE_BELOW}}${HOST}` +
-      'button{display:block;width:100%;height:calc(var(--dot,3px)*13);margin:0;padding:0;border:0;' +
-      'opacity:0;cursor:pointer;font-size:1px}' +
+      'button{display:block;position:relative;width:100%;height:calc(var(--dot,3px)*13);margin:0;padding:0;border:0;' +
+      `opacity:0;cursor:pointer;font-size:1px;${reach(13)}}` +
       '.body{padding:calc(var(--dot,3px)*4) 0 0 calc(var(--dot,3px)*12)}.body[hidden]{display:none}' +
       '::slotted(:last-child){margin-bottom:0}</style>' +
       '<button type="button" aria-expanded="false"></button><div class="body" hidden><slot></slot></div>';
@@ -2378,7 +2508,7 @@ export class DotTabs extends DotPart {
     this.attachShadow({ mode: 'open' }).innerHTML =
       `<style>:host{display:block;position:relative;${SPACE_BELOW}}${HOST}` +
       '.strip{position:relative;height:calc(var(--dot,3px)*14)}' +
-      '.strip button{position:absolute;top:0;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer}' +
+      `.strip button{position:absolute;top:0;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;${reach(14)}}` +
       '.panels{padding-top:calc(var(--dot,3px)*6)}</style>' +
       '<div class="strip" role="tablist"></div><div class="panels"><slot></slot></div>';
     const strip = this.shadowRoot.querySelector('.strip');
@@ -2588,7 +2718,7 @@ export class DotSelect extends DotField {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
       `<style>${FIELD_STYLE}select{position:absolute;left:0;width:100%;margin:0;` +
-      `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;font-size:16px;cursor:pointer}</style>`;
+      `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;font-size:16px;cursor:pointer;${reach(FIELD_ROWS)}}</style>`;
     this.shadowRoot.append(this.#select);
     this.adopt(this.#select);
   }
@@ -2679,7 +2809,7 @@ export class DotRadio extends DotField {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
       `<style>${FIELD_STYLE}fieldset{position:absolute;inset:0;margin:0;padding:0;border:0;min-width:0}` +
-      'label{position:absolute;left:0;width:100%;height:calc(var(--dot,3px)*11);cursor:pointer}' +
+      'label{position:absolute;left:0;width:100%;height:calc(var(--dot,3px)*var(--step,11));cursor:pointer}' +
       `input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}${UNSEEN}</style>` +
       '<fieldset><legend class="unseen"></legend></fieldset>';
   }
@@ -2722,7 +2852,7 @@ export class DotRadio extends DotField {
         disabled: this.hasAttribute('disabled'),
       });
       const label = document.createElement('label');
-      label.style.top = `calc(var(--dot,3px)*${this.labelRows + index * 11})`;
+      label.style.top = `calc(var(--dot,3px)*${this.labelRows + index * rowStep(this.pitch, 11)})`;
       input.setAttribute('aria-label', text);
       label.append(input);
       fieldset.append(label);
@@ -2742,9 +2872,12 @@ export class DotRadio extends DotField {
   }
 
   layout() {
-    const rows = this.labelRows + Math.max(1, this.#choices.length) * 11;
+    // The choices are far enough apart for each to be pressed by itself.
+    const step = rowStep(this.pitch, 11);
+    const rows = this.labelRows + Math.max(1, this.#choices.length) * step;
+    this.style.setProperty('--step', step);
     this.#choices.forEach((choice, index) => {
-      choice.input.closest('label').style.top = `calc(var(--dot,3px)*${this.labelRows + index * 11})`;
+      choice.input.closest('label').style.top = `calc(var(--dot,3px)*${this.labelRows + index * step})`;
     });
     this.style.height = `${rows * this.pitch}px`;
   }
@@ -2753,7 +2886,8 @@ export class DotRadio extends DotField {
     if (this.label) drawLine(over, this.label, 0, 0);
     const active = this.shadowRoot.activeElement;
     this.#choices.forEach((choice, index) => {
-      const y = this.labelRows + index * 11;
+      const step = rowStep(this.pitch, 11);
+      const y = this.labelRows + index * step + Math.floor((step - 9) / 2) - 1;
       over.fillStyle = CLEAR;
       over.fillRect(0, y, 9, 9);
       over.strokeStyle = INK;
@@ -2786,7 +2920,7 @@ export class DotSlider extends DotField {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
       `<style>${FIELD_STYLE}input{position:absolute;left:0;bottom:0;width:100%;margin:0;` +
-      'height:calc(var(--dot,3px)*11);opacity:0;cursor:pointer}</style>';
+      `height:calc(var(--dot,3px)*11);opacity:0;cursor:pointer;${reach(11)}}</style>`;
     this.shadowRoot.append(this.#input);
     this.adopt(this.#input);
   }
@@ -2955,7 +3089,7 @@ export class DotTextarea extends DotField {
     lines.slice(first, first + shown).forEach(([start, end], n) => {
       drawLine(over, text.slice(start, end), 4, top + 4 + n * LINE_ADVANCE);
     });
-    if (this.focused && Math.floor(now / 500) % 2 === 0) {
+    if (this.focused && (stillPlease(this.page) || Math.floor(now / 500) % 2 === 0)) {
       const column = Math.min(caret - lines[at][0], perLine);
       over.fillStyle = INK;
       over.fillRect(4 + column * GLYPH_ADVANCE, top + 4 + (at - first) * LINE_ADVANCE, 5, 7);
@@ -2963,7 +3097,7 @@ export class DotTextarea extends DotField {
   }
 
   get animated() {
-    return this.focused; // the caret blinks
+    return this.focused && !stillPlease(this.page); // the caret blinks
   }
 }
 
@@ -3103,7 +3237,8 @@ class DotFloat extends DotText {
 
 /**
  * <dot-toast>: a short message at the foot of the window that goes away by
- * itself. Attributes: time (milliseconds, default 4000; 0 to stay).
+ * itself. Attributes: time (milliseconds; by default four seconds, or longer
+ * for a long message; 0 to stay).
  * `page.toast('Saved')` makes one.
  */
 export class DotToast extends DotFloat {
@@ -3126,7 +3261,8 @@ export class DotToast extends DotFloat {
     this.setAttribute('role', 'status');
     if (!this.hasAttribute('align')) this.setAttribute('align', 'center');
     super.connectedCallback();
-    const time = number(this.getAttribute('time'), 4000);
+    // Long enough to read: four seconds, or more for a longer message.
+    const time = number(this.getAttribute('time'), Math.max(4000, 1500 + this.textContent.length * 90));
     if (time > 0) this.#timer = setTimeout(() => this.remove(), time);
   }
 
@@ -3185,11 +3321,11 @@ export class DotHeader extends DotPart {
       `<style>:host{display:block;position:relative;margin:0 0 calc(var(--dot,3px)*10)}${HOST}` +
       '.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;' +
       'gap:calc(var(--dot,3px)*5) calc(var(--dot,3px)*8);min-height:calc(var(--dot,3px)*20)}' +
-      '.name{flex:none;display:block;height:calc(var(--dot,3px)*18);overflow:hidden;color:transparent;font-size:1px}' +
+      `.name{flex:none;display:block;height:calc(var(--dot,3px)*18);overflow:hidden;color:transparent;font-size:1px;${reach(18)}}` +
       '.links{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:calc(var(--dot,3px)*4)}' +
       '::slotted(*){margin:0!important}' +
       '.toggle{display:none;flex:none;width:calc(var(--dot,3px)*15);height:calc(var(--dot,3px)*15);' +
-      'margin:0;padding:0;border:0;opacity:0;cursor:pointer}' +
+      `margin:0;padding:0;border:0;opacity:0;cursor:pointer;${reach(15, 15)}}` +
       ':host([compact]) .toggle{display:block}' +
       ':host([compact]) .links{display:none;order:3;flex-basis:100%;flex-direction:column;align-items:flex-start}' +
       ':host([compact][open]) .links{display:flex}' +
@@ -3323,7 +3459,7 @@ export class DotDialog extends DotPart {
       'min-height:calc(var(--dot,3px)*13);margin-bottom:calc(var(--dot,3px)*6)}' +
       '.top dot-heading{flex:1;margin:0}' +
       '.shut{flex:none;width:calc(var(--dot,3px)*13);height:calc(var(--dot,3px)*13);margin:0;padding:0;border:0;' +
-      'opacity:0;cursor:pointer}::slotted(:last-child){margin-bottom:0}</style>' +
+      `opacity:0;cursor:pointer;${reach(13, 13)}}::slotted(:last-child){margin-bottom:0}</style>` +
       '<dialog><div class="top"><dot-heading level="3"></dot-heading>' +
       '<button class="shut" type="button" aria-label="Close"></button></div><slot></slot></dialog>';
     this.#dialog = this.shadowRoot.querySelector('dialog');
@@ -3400,9 +3536,6 @@ export class DotDialog extends DotPart {
 }
 
 // ---- more ways to show things -------------------------------------------------------
-
-const stillPlease = () =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** <dot-grid>: its children in equal columns, as many as fit. Attributes: min (dots a column needs, default 70), gap. */
 export class DotGrid extends HTMLElementBase {
@@ -3529,7 +3662,7 @@ export class DotTicker extends DotPart {
   }
 
   get animated() {
-    return !stillPlease() && number(this.getAttribute('speed'), 24) !== 0;
+    return !stillPlease(this.page) && number(this.getAttribute('speed'), 24) !== 0;
   }
 }
 
@@ -3649,7 +3782,7 @@ export class DotSkeleton extends DotPart {
   }
 
   get animated() {
-    return !stillPlease();
+    return !stillPlease(this.page);
   }
 }
 
@@ -3759,7 +3892,7 @@ export class DotPagination extends DotPart {
     super();
     this.attachShadow({ mode: 'open' }).innerHTML =
       `<style>:host{display:block;position:relative;height:calc(var(--dot,3px)*13);${SPACE_BELOW}}${HOST}` +
-      'button{position:absolute;top:0;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer}</style>' +
+      `button{position:absolute;top:0;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;${reach(13)}}</style>` +
       '<nav aria-label="Pages"></nav>';
     const nav = this.shadowRoot.querySelector('nav');
     nav.addEventListener('click', (event) => {
@@ -3815,8 +3948,10 @@ export class DotPagination extends DotPart {
 
     let x = 0;
     this.#boxes = items.map((item) => {
-      const width = item.gap ? 11 : (item.icon ? ICON : lineWidth(item.text)) + 8;
-      const box = { ...item, x, width };
+      // A box is as wide as its number needs, and wide enough to press.
+      const least = item.gap ? 11 : (item.icon ? ICON : lineWidth(item.text)) + 8;
+      const width = item.gap ? least : rowStep(pitch, least);
+      const box = { ...item, x, width, pad: 4 + Math.floor((width - least) / 2) };
       x += width + 2;
       return box;
     });
@@ -3847,12 +3982,12 @@ export class DotPagination extends DotPart {
       button++;
       const off = box.page < 1 || box.page > this.pages;
       if (box.page === now && !box.icon) {
-        drawInverse(over, box.text, box.x, 0, box.width, 13, 4, 3);
+        drawInverse(over, box.text, box.x, 0, box.width, 13, box.pad, 3);
       } else {
         drawFrame(over, box.x, 0, box.width, 13, off || button === this.#focus ? 2 : 1);
         over.fillStyle = INK;
-        if (box.icon) drawIcon(over, box.icon, box.x + 4, 3);
-        else drawLine(over, box.text, box.x + 4, 3);
+        if (box.icon) drawIcon(over, box.icon, box.x + box.pad, 3);
+        else drawLine(over, box.text, box.x + box.pad, 3);
       }
     }
   }
@@ -3878,7 +4013,7 @@ export class DotCarousel extends DotPart {
       '::slotted(*){margin:0!important}::slotted([hidden]){display:none!important}' +
       '.bar{position:relative;height:calc(var(--dot,3px)*15);margin-top:calc(var(--dot,3px)*4)}' +
       '.bar button{position:absolute;top:0;width:calc(var(--dot,3px)*15);height:100%;margin:0;padding:0;border:0;' +
-      'opacity:0;cursor:pointer}.next{right:0}.prev{left:0}</style>' +
+      `opacity:0;cursor:pointer;${reach(15, 15)}}.next{right:0}.prev{left:0}</style>` +
       '<div class="slides"><slot></slot></div><div class="bar">' +
       '<button class="prev" type="button" aria-label="Previous"></button>' +
       '<button class="next" type="button" aria-label="Next"></button></div>';
@@ -3922,7 +4057,7 @@ export class DotCarousel extends DotPart {
   #schedule() {
     clearInterval(this.#timer);
     const every = number(this.getAttribute('auto'), 0);
-    if (every > 0 && this.isConnected && !stillPlease()) {
+    if (every > 0 && this.isConnected && !stillPlease(findPage(this))) {
       this.#timer = setInterval(() => {
         if (!this.#held) this.step(1);
       }, Math.max(1000, every));
@@ -3990,7 +4125,7 @@ export class DotMenu extends DotPart {
     this.attachShadow({ mode: 'open' }).innerHTML =
       '<style>:host{display:inline-block;position:relative;vertical-align:top;' +
       `margin:0 calc(var(--dot,3px)*4) calc(var(--dot,3px)*4) 0}${HOST}` +
-      '.toggle{display:block;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer}' +
+      `.toggle{display:block;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;${reach(15)}}` +
       '.list{position:absolute;left:0;top:100%;z-index:2;display:flex;flex-direction:column;align-items:flex-start;' +
       'gap:calc(var(--dot,3px)*2);width:max-content;margin-top:calc(var(--dot,3px)*2);padding:calc(var(--dot,3px)*4)}' +
       '.list[hidden]{display:none}::slotted(*){margin:0!important}</style>' +
@@ -4111,7 +4246,7 @@ export class DotFile extends DotField {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
       `<style>${FIELD_STYLE}input{position:absolute;left:0;width:100%;margin:0;` +
-      `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;cursor:pointer;font-size:16px}</style>`;
+      `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;cursor:pointer;font-size:16px;${reach(FIELD_ROWS)}}</style>`;
     this.shadowRoot.append(this.#input);
     this.adopt(this.#input);
   }
@@ -4305,7 +4440,7 @@ export class DotVisualiser extends DotPart {
     this.attachShadow({ mode: 'open' }).innerHTML =
       `<style>:host{display:block;position:relative;height:calc(var(--dot,3px)*40);${SPACE_BELOW}}${HOST}` +
       'button{position:absolute;left:0;top:0;width:calc(var(--dot,3px)*15);height:calc(var(--dot,3px)*15);' +
-      'margin:0;padding:0;border:0;opacity:0;cursor:pointer}button[hidden]{display:none}</style>' +
+      `margin:0;padding:0;border:0;opacity:0;cursor:pointer;${reach(15, 15)}}button[hidden]{display:none}</style>` +
       '<button type="button" aria-label="Play"></button>';
     this.#button = this.shadowRoot.querySelector('button');
     this.#button.addEventListener('click', () => this.toggle());

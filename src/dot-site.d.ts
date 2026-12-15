@@ -14,6 +14,10 @@ export interface SiteTheme {
   transition?: number;
   /** Draw the mouse pointer in dots, in place of the browser's. */
   cursor?: boolean | 'dots' | 'auto';
+  /** 'reduce' stops what moves by itself; 'full' lets it move. Default: the reader's device setting. */
+  motion?: 'reduce' | 'full';
+  /** 'more' joins the dots into solid strokes. Default: the reader's device setting. */
+  contrast?: 'more' | 'normal';
   /** Draw the page's scroll bar in dots, in place of the browser's. */
   scrollbar?: boolean | 'dots' | 'auto';
   color?: string;

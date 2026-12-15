@@ -2145,7 +2145,7 @@ await test('example site: what a screen reader is told', async (page) => {
       }),
     );
   }
-  assert.deepEqual(stops, ['dot-site', 'Home', 'Blocks', 'Forms', 'More', 'How', 'Your name', 'Email', 'Day']);
+  assert.deepEqual(stops, ['dot-site', 'Home', 'Blocks', 'Forms', 'More blocks', 'How', 'Your name', 'Email', 'Day']);
 });
 
 await test('example site: built from one JSON file', async (page) => {
@@ -2262,6 +2262,145 @@ await test('page draws its own pointer and scroll bar', async (page) => {
     return window.dots().filter((d) => d[0] > innerWidth - 24).length;
   });
   assert.equal(off, 0, 'the scroll bar goes with the attribute');
+});
+
+await test('audit: contrast of dots, targets, names, headings and movement', async (page) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(`${base}/test/blank.html`);
+  const out = await page.evaluate(async () => {
+    await import('/src/dot-ui.js');
+    const { audit, dotContrast, coverage } = await import('/src/dot-audit.js');
+    document.documentElement.lang = '';
+    document.body.innerHTML =
+      '<dot-page pitch="2" theme="paper" dot-size="0.9">' +
+      '<dot-heading level="1">One</dot-heading><dot-heading level="3">Three</dot-heading>' +
+      '<dot-text>Read <a href="#x">here</a>.</dot-text>' +
+      '<dot-image src="/demo/assets/loch.svg"></dot-image>' +
+      '<dot-button icon="cross"></dot-button><dot-ticker>Round and round</dot-ticker>' +
+      '<div id="small" tabindex="0" style="width:20px;height:20px"></div></dot-page>';
+    await new Promise((done) => setTimeout(done, 400));
+    const root = document.querySelector('dot-page');
+    const failing = (report) => report.failures.map((failure) => failure.criterion).sort();
+    const bad = audit(root);
+    const out = { bad: failing(bad), ratio: bad.contrast.ratio, solid: bad.contrast.solid, where: bad.failures.find((f) => f.criterion === '4.1.2').where };
+    out.aa = failing(audit(root, { level: 'A' }));
+    // put each thing right
+    document.documentElement.lang = 'en';
+    root.removeAttribute('dot-size'); // the paper preset's own, larger dots
+    root.setAttribute('motion', 'reduce');
+    root.querySelector('dot-heading[level="3"]').setAttribute('level', '2');
+    root.querySelector('a').textContent = 'the timetable';
+    root.querySelector('dot-image').setAttribute('alt', 'A loch');
+    root.querySelector('dot-button').setAttribute('label', 'Close');
+    root.querySelector('#small').remove();
+    await new Promise((done) => setTimeout(done, 300));
+    const good = audit(root);
+    out.good = failing(good);
+    out.goodRatio = good.contrast.ratio;
+    out.manual = good.manual.length;
+    out.button = (() => {
+      const box = root.querySelector('dot-button').control.getBoundingClientRect();
+      const seen = root.querySelector('dot-button').getBoundingClientRect();
+      return [box.width, box.height, seen.width, seen.height, box.left + box.width / 2 - (seen.left + seen.width / 2)];
+    })();
+    out.cover = [coverage(0.9), coverage(1), coverage(1.3), coverage(1.5)].map((n) => Number(n.toFixed(3)));
+    out.led = dotContrast({ color: '#fff', paper: '#000', dotSize: 0.9 }).ratio;
+    return out;
+  });
+  assert.deepEqual(out.bad, ['1.1.1', '1.3.1', '1.4.11', '1.4.3', '1.4.6', '2.2.2', '2.4.9', '2.5.5', '2.5.8', '3.1.1', '4.1.2']);
+  assert.deepEqual(out.aa, ['1.1.1', '1.3.1', '2.2.2', '3.1.1', '4.1.2'], 'level A leaves out the AA and AAA checks');
+  assert.ok(out.ratio > 2 && out.ratio < 3 && out.solid > 15, `apart, dark dots on paper are ${out.ratio.toFixed(2)}:1`);
+  assert.match(out.where[0], /^<dot-button>/);
+  assert.deepEqual(out.good, [], 'nothing fails once each is put right');
+  assert.ok(out.goodRatio >= 7, `the paper preset reaches ${out.goodRatio.toFixed(2)}:1`);
+  assert.ok(out.manual >= 6, 'it says what a person must check');
+  assert.ok(out.button[0] >= 44 && out.button[1] >= 44, `an icon button can be pressed over ${out.button[0]} by ${out.button[1]}`);
+  assert.ok(out.button[2] < 44 && Math.abs(out.button[4]) < 0.6, 'while it is drawn smaller, about its middle');
+  assert.deepEqual(out.cover, [0.636, 0.785, 0.987, 1]);
+  assert.ok(Math.abs(out.led - 13.7) < 0.1, `white dots on black are ${out.led.toFixed(2)}:1`);
+});
+
+await test('the reader chooses: less movement, more contrast', async (page) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(`${base}/test/blank.html`);
+  await page.evaluate(async () => {
+    await import('/src/dot-ui.js');
+    document.body.innerHTML =
+      '<dot-page pitch="4" transition="200"><dot-text id="t" speed="5" cursor>Typed out slowly, a letter at a time.</dot-text>' +
+      '<dot-ticker id="k">Round and round</dot-ticker><dot-progress id="p"></dot-progress>' +
+      '<dot-button id="m" data-motion="toggle">Less movement</dot-button>' +
+      '<dot-button id="c" data-contrast="toggle">More contrast</dot-button></dot-page>';
+    await new Promise((done) => setTimeout(done, 300));
+    window.root = document.querySelector('dot-page');
+    window.state = () => ({
+      reader: window.root.reader,
+      moving: ['t', 'k', 'p'].map((id) => document.getElementById(id).animated),
+      transition: window.root.screen.options.transition,
+      dotSize: window.root.screen.options.dotSize,
+      pressed: ['m', 'c'].map((id) => document.getElementById(id).control.getAttribute('aria-pressed')),
+      kept: [localStorage.getItem('dot-ui:motion'), localStorage.getItem('dot-ui:contrast')],
+    });
+  });
+  const state = () => page.evaluate(() => window.state());
+  const before = await state();
+  assert.deepEqual(before.reader, { motion: 'full', contrast: 'normal' });
+  assert.deepEqual(before.moving, [true, true, true]);
+  assert.deepEqual([before.transition, before.dotSize], [200, 0.9]);
+  assert.deepEqual(before.pressed, ['false', 'false']);
+
+  // the buttons are switches, and what is chosen is kept
+  await page.click('#m');
+  await page.click('#c');
+  await page.waitForTimeout(200);
+  const chosen = await state();
+  assert.deepEqual(chosen.reader, { motion: 'reduce', contrast: 'more' });
+  assert.deepEqual(chosen.moving, [false, false, false], 'typing, the ticker and the busy bar all stop');
+  assert.deepEqual([chosen.transition, chosen.dotSize], [0, 1.3]);
+  assert.deepEqual(chosen.pressed, ['true', 'true']);
+  assert.deepEqual(chosen.kept, ['reduce', 'more']);
+  const whole = await page.evaluate(() => {
+    const doc = new DOMParser().parseFromString(window.root.screen.toSVG(), 'image/svg+xml');
+    const box = document.getElementById('t').getBoundingClientRect();
+    return [...doc.querySelectorAll('circle')].filter((c) => Number(c.getAttribute('cy')) < box.bottom && Number(c.getAttribute('cy')) > box.top).length;
+  });
+  assert.ok(whole > 300, `the text is all there at once: ${whole} dots`);
+  await page.click('#m');
+  await page.click('#c');
+  assert.deepEqual((await state()).reader, { motion: 'full', contrast: 'normal' });
+
+  // with no attribute, the device's own settings decide
+  await page.evaluate(() => {
+    window.root.removeAttribute('motion');
+    window.root.removeAttribute('contrast');
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce', contrast: 'more' });
+  await page.waitForTimeout(200);
+  const device = await state();
+  assert.deepEqual(device.reader, { motion: 'reduce', contrast: 'more' });
+  assert.deepEqual([device.transition, device.dotSize], [0, 1.3]);
+  await page.emulateMedia({ reducedMotion: 'no-preference', contrast: 'no-preference' });
+  await page.waitForTimeout(200);
+  assert.deepEqual((await state()).reader, { motion: 'full', contrast: 'normal' });
+});
+
+await test('example site passes the audit at AAA, on a desk and on a phone', async (page) => {
+  const found = [];
+  for (const [width, theme] of [[1280, 'led'], [1280, 'paper'], [1280, 'amber'], [1280, 'terminal'], [400, 'led'], [400, 'paper'], [400, 'amber'], [400, 'terminal']]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${base}/demo/site.html`);
+    await page.waitForFunction(() => window.site?.element?.screen);
+    for (const name of ['home', 'blocks', 'forms', 'more', 'how']) {
+      const failures = await page.evaluate(async ([name, theme]) => {
+        window.site.element.setAttribute('theme', theme);
+        location.hash = `#/${name}`;
+        await new Promise((done) => setTimeout(done, 350));
+        const { audit } = await import('/src/dot-audit.js');
+        return audit(window.site.element).failures.map((f) => `${f.criterion} ${f.where.join(', ')}`);
+      }, [name, theme]);
+      for (const failure of failures) found.push(`${width} ${theme} ${name}: ${failure}`);
+    }
+  }
+  assert.deepEqual(found, []);
 });
 
 await test('element demo page shows nine screens', async (page) => {

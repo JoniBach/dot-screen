@@ -103,6 +103,20 @@
             "auto"
           ],
           "description": "Draw the page's scroll bar in dots, in place of the browser's. Default false."
+        },
+        "motion": {
+          "enum": [
+            "reduce",
+            "full"
+          ],
+          "description": "reduce: nothing moves by itself. full: it may. Default: the reader's own device setting."
+        },
+        "contrast": {
+          "enum": [
+            "more",
+            "normal"
+          ],
+          "description": "more: the dots join into solid strokes. Default: the reader's own device setting."
         }
       }
     },
@@ -205,6 +219,22 @@
           "toast": {
             "type": "string",
             "description": "A short message to show at the foot of the window."
+          },
+          "motion": {
+            "enum": [
+              "toggle",
+              "reduce",
+              "full"
+            ],
+            "description": "Make the button a switch for movement: it stops, or starts, whatever on the page moves by itself. The reader's choice is remembered."
+          },
+          "contrast": {
+            "enum": [
+              "toggle",
+              "more",
+              "normal"
+            ],
+            "description": "Make the button a switch for contrast: 'more' joins the dots into solid strokes. The reader's choice is remembered."
           }
         },
         "required": [],
@@ -700,6 +730,22 @@
         "validate": {
           "type": "boolean",
           "description": "Check the page's fields first, and do nothing if one is not valid."
+        },
+        "motion": {
+          "enum": [
+            "toggle",
+            "reduce",
+            "full"
+          ],
+          "description": "Make the button a switch for movement: it stops, or starts, whatever on the page moves by itself. The reader's choice is remembered."
+        },
+        "contrast": {
+          "enum": [
+            "toggle",
+            "more",
+            "normal"
+          ],
+          "description": "Make the button a switch for contrast: 'more' joins the dots into solid strokes. The reader's choice is remembered."
         }
       },
       "required": [
@@ -2412,6 +2458,22 @@
               "toast": {
                 "type": "string",
                 "description": "A short message to show at the foot of the window."
+              },
+              "motion": {
+                "enum": [
+                  "toggle",
+                  "reduce",
+                  "full"
+                ],
+                "description": "Make the button a switch for movement: it stops, or starts, whatever on the page moves by itself. The reader's choice is remembered."
+              },
+              "contrast": {
+                "enum": [
+                  "toggle",
+                  "more",
+                  "normal"
+                ],
+                "description": "Make the button a switch for contrast: 'more' joins the dots into solid strokes. The reader's choice is remembered."
               }
             },
             "anyOf": [

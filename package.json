@@ -27,6 +27,10 @@
       "types": "./src/dot-site.d.ts",
       "default": "./src/dot-site.js"
     },
+    "./audit": {
+      "types": "./src/dot-audit.d.ts",
+      "default": "./src/dot-audit.js"
+    },
     "./site.schema.json": "./schema/dot-site.schema.json"
   },
   "files": [

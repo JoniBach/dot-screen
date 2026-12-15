@@ -416,7 +416,7 @@ with it.
 
 | Element | Attributes | Is |
 |---|---|---|
-| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `grid`, `transition`, `cursor`, `scrollbar`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
+| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `grid`, `transition`, `cursor`, `scrollbar`, `motion`, `contrast`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
 | `<dot-heading>` | `level`, and those of `<dot-text>` | a heading; levels 1 to 3 are set larger |
 | `<dot-text>` | `scale`, `align`, `speed`, `cursor`, `backdrop`, `margin` | a block of text; a blank line starts a paragraph |
 | `<dot-image>` | `src`, `alt`, `ratio`, `fit` | a picture, or a video if `src` is one |
@@ -550,6 +550,74 @@ box that scrolls inside the page keeps the browser's.
 
 In JSON they are `"theme": { "cursor": true, "scrollbar": true }`. Set either
 to `"auto"`, or leave it out, for the browser's own.
+
+### Accessibility
+
+dot-ui is built to let a page meet WCAG 2.2 at level AAA. Whether a page does
+meet it depends on what you put on it, and part of that only a person can
+judge. This is what the library does, and how to check a page.
+
+**Real HTML underneath.** Every link, button and field is a real one, the
+words are real text, and headings are headings, so the keyboard, screen
+readers, find-in-page and translation work as on any page. The dots are a
+picture laid over the top, hidden from screen readers.
+
+**Contrast.** A stroke of dots is not solid ink: the page shows between the
+dots and the eye mixes the two. White dots on black still reach 13.7:1, but
+dark dots on light paper, drawn apart, reach only 2.5:1 though the colours
+themselves are 16:1. So the `paper` preset draws its dots larger (`dot-size`
+1.15, where they begin to join), which gives 7:1 or more. For your own
+colours, `dotContrast({ color, paper, dotSize })` from `dot-screen/audit`
+gives the figure.
+
+**The reader's settings.** Two attributes on `<dot-page>`, each of which
+follows the reader's device setting unless you set it:
+
+| attribute | values | what it does |
+| --- | --- | --- |
+| `motion` | `reduce`, `full` | `reduce` stops everything that moves by itself: text typing out, blinking cursors, tickers, busy bars, moving pictures, carousels that advance, the `transition` smear and the ring from a press. The default follows `prefers-reduced-motion`. |
+| `contrast` | `more`, `normal` | `more` grows the dots until they join into solid strokes, and leaves out the faint dots of `min-size`. The default follows `prefers-contrast` and forced colours. |
+
+Give readers the switches themselves with `data-motion="toggle"` or
+`data-contrast="toggle"` on a `<dot-button>` (in JSON, `"motion": "toggle"`
+or `"contrast": "toggle"` on a button). The button shows whether it is on,
+says so to screen readers, and the choice is remembered on that device. A
+page with anything that moves for more than five seconds needs the motion
+switch to pass 2.2.2.
+
+**Size of things to press.** Every control can be pressed over at least 44 by
+44 CSS pixels, whatever the pitch: where one is drawn smaller, the area that
+takes the press reaches out evenly past what is drawn. Radio choices and page
+numbers are spaced so that their areas do not meet.
+
+**Checking a page.**
+
+```js
+import { audit, auditText } from 'dot-screen/audit';
+
+const report = audit();          // the first <dot-page>, to level AAA
+console.log(auditText(report).join('\n'));
+report.failures;                 // { criterion, name, level, message, elements, where }
+report.manual;                   // what only a person can check
+```
+
+`audit(page, { level: 'AA' })` checks to a lower level. It checks the
+contrast of the dots as drawn (1.4.3, 1.4.6, 1.4.11), the size of things to
+press (2.5.5, 2.5.8), names of controls (4.1.2), text alternatives (1.1.1),
+heading order (1.3.1, 2.4.10), the page's language and title (3.1.1, 2.4.2),
+zooming (1.4.4), sideways scrolling (1.4.10), movement (2.2.2, 2.3.3) and
+vague link text (2.4.9). The example site passes all of these in each of the
+four presets, on a wide window and a phone, and its tests keep it so.
+
+**What it cannot do for you.** A clean audit is not a statement of
+conformance. Still to be judged by a person, and listed in `report.manual`:
+the order things are read in, that focus can always be seen, captions and
+transcripts for sound and video, the wording of links and instructions, and
+reading level. Two AAA criteria are met only in part by design: the text is
+real but drawn in a fixed dot font, so readers cannot choose their own font,
+colours or spacing (1.4.8); `contrast="more"`, the presets and a larger
+`pitch` are the adjustments on offer. And the library has not yet been tested
+with people who use screen readers or switch access.
 
 The elements are live: change an attribute or the text inside one and the page
 redraws. To make a component of your own, extend `DotPart` and give it

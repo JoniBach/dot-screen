@@ -19,7 +19,7 @@
       // each script has changed first, so that a new version shows at once.
       const fresh = (...names) =>
         Promise.all(names.map((name) => fetch(`../src/${name}.js`, { cache: 'no-cache' }).catch(() => {})));
-      await fresh('dot-site', 'dot-ui', 'dot-screen', 'dot-text');
+      await fresh('dot-site', 'dot-ui', 'dot-screen', 'dot-text', 'dot-audit');
       const { dotSite, defineBlock } = await import('../src/dot-site.js');
 
       // site.html?debug shows the window's sizes, to track down a layout fault.
@@ -96,6 +96,16 @@
           link.download = 'dot-site.html';
           link.click();
           setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }
+        if (event.detail.name === 'audit') {
+          // Check the page against WCAG and say what was found.
+          import('../src/dot-audit.js').then(({ audit, auditText }) => {
+            const report = audit(site.element);
+            console.log(report);
+            const note = site.element.querySelector('#audit-note');
+            note.textContent = auditText(report).join('\n\n');
+            note.hidden = false;
+          });
         }
         if (event.detail.name === 'transition') {
           // How long each dot takes to change: off, soft, or a long smear.

@@ -25,7 +25,7 @@
       "to": "forms"
     },
     {
-      "text": "More",
+      "text": "More blocks",
       "to": "more"
     },
     {
@@ -125,8 +125,9 @@
             "blocks": [
               {
                 "type": "heading",
-                "level": 3,
-                "text": "Real HTML"
+                "level": 2,
+                "text": "Real HTML",
+                "scale": 2
               },
               {
                 "type": "text",
@@ -723,8 +724,9 @@
         "blocks": [
           {
             "type": "heading",
-            "level": 3,
-            "text": "1. dot-screen"
+            "level": 2,
+            "text": "1. dot-screen",
+            "scale": 2
           },
           {
             "type": "text",
@@ -1099,6 +1101,35 @@
     {
       "type": "text",
       "text": "Made of dots with [dot-screen](https://github.com/JoniBach/dot-screen). This footer is on every page."
+    },
+    {
+      "type": "row",
+      "blocks": [
+        {
+          "type": "button",
+          "text": "Less movement",
+          "motion": "toggle",
+          "tip": "Stop whatever moves by itself"
+        },
+        {
+          "type": "button",
+          "text": "More contrast",
+          "contrast": "toggle",
+          "tip": "Join the dots into solid strokes"
+        },
+        {
+          "type": "button",
+          "text": "Check this page",
+          "action": "audit",
+          "tip": "Check this page against WCAG 2.2 AAA"
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "id": "audit-note",
+      "hidden": true,
+      "text": "Checking."
     },
     {
       "type": "button",

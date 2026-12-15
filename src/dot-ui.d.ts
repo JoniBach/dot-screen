@@ -27,12 +27,15 @@ export interface DotArea {
 
 /**
  * <dot-page>. Attributes: theme, pitch, pitch-narrow, grid, transition, cursor, scrollbar,
+ * motion, contrast,
  * color, paper, mode, color-mode, dot-size, min-size, invert.
  */
 export class DotPage extends HTMLElement {
   readonly pitch: number;
   readonly theme: DotTheme & { mode: string; colorMode: string; dotSize: number; minSize: number };
   readonly screen: DotScreen | null;
+  /** What the reader is given, from the page's attributes or else their device's settings. */
+  readonly reader: { motion: 'reduce' | 'full'; contrast: 'more' | 'normal' };
   register(part: DotPart): void;
   unregister(part: DotPart): void;
   /** Ask for the page to be drawn again on the next frame. */
