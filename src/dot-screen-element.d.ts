@@ -1,7 +1,8 @@
-import type { DotScreen, DotSource } from './dot-screen.js';
+import type { DotScreen, DotSource, TextSource } from './dot-screen.js';
 
 /**
- * The <dot-screen> element. Attributes: src, for, webcam, mode, layout, fit,
+ * The <dot-screen> element. Attributes: src, for, webcam, text, text-scale,
+ * text-speed, text-align, text-cursor, mode, layout, fit,
  * color, background, cell, dot-size, brightness, contrast, gamma, threshold,
  * fps, pixel-ratio, invert, renderer (auto, webgl, 2d or svg), preserve.
  */
@@ -12,6 +13,8 @@ export class DotScreenElement extends HTMLElement {
   source: DotSource | null;
   /** The dots as they are now, as the text of an SVG file. */
   toSVG(): string;
+  /** The text source, when the element shows text. */
+  readonly textSource: TextSource | null;
 }
 
 declare global {

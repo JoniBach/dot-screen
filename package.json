@@ -1,7 +1,7 @@
 {
   "name": "dot-screen",
-  "version": "0.2.0",
-  "description": "Draw images, video and animation as a grid of tiny monochrome circles, on a canvas or as SVG.",
+  "version": "0.3.0",
+  "description": "Draw images, video, animation and text as a grid of tiny monochrome circles, on a canvas or as SVG.",
   "type": "module",
   "main": "./src/dot-screen.js",
   "module": "./src/dot-screen.js",
@@ -14,6 +14,10 @@
     "./element": {
       "types": "./src/dot-screen-element.d.ts",
       "default": "./src/dot-screen-element.js"
+    },
+    "./text": {
+      "types": "./src/dot-text.d.ts",
+      "default": "./src/dot-text.js"
     }
   },
   "files": [
@@ -34,7 +38,9 @@
     "video",
     "gif",
     "custom-element",
-    "svg"
+    "svg",
+    "dot-matrix",
+    "text"
   ],
   "license": "MIT",
   "devDependencies": {

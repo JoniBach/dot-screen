@@ -1,6 +1,6 @@
 # dot-screen
 
-dot-screen draws a picture, a video or any animation as a grid of tiny
+dot-screen draws a picture, a video, any animation or text as a grid of tiny
 single-colour circles, on a canvas or as SVG. The picture is reduced to brightness, and
 each circle shows the brightness at its place by its size, its opacity, or by
 being on or off.
@@ -24,7 +24,7 @@ With no build step, import it straight from a CDN in a page:
 
 ```html
 <script type="module">
-  import { dotScreen } from 'https://cdn.jsdelivr.net/npm/dot-screen@0.2/src/dot-screen.js';
+  import { dotScreen } from 'https://cdn.jsdelivr.net/npm/dot-screen@0.3/src/dot-screen.js';
 </script>
 ```
 
@@ -41,7 +41,8 @@ npm run demo        # then open http://127.0.0.1:8080/demo/
 ```
 
 The demo starts with a generated animation. Open or drop in an image, a GIF or
-a video, or turn on the webcam, and change the shading, grid and tone live.
+a video, turn on the webcam, or type in the text box, and change the shading,
+grid and tone live.
 
 ## Use it
 
@@ -71,7 +72,7 @@ Load the element module once and the `<dot-screen>` element works in any HTML,
 with no script of your own:
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/dot-screen@0.2/src/dot-screen-element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/dot-screen@0.3/src/dot-screen-element.js"></script>
 
 <dot-screen src="clip.mp4" mode="size" cell="5"></dot-screen>
 <dot-screen for="my-video" mode="dither" color="#7CFC9A"></dot-screen>
@@ -85,6 +86,7 @@ Its picture comes from one of:
 | `src="url"` | an image, GIF or video to load |
 | `for="id"` | an `<img>`, `<video>` or `<canvas>` already in the page |
 | `webcam` | the camera |
+| `text="words"` | text in the dot matrix font (see Text) |
 | `element.source = …` | anything in the Sources table below, set from script |
 
 Every option in the Options table is an attribute of the same name, with
@@ -94,6 +96,54 @@ Every option in the Options table is an attribute of the same name, with
 The element fires `load` when its picture is ready and `error` when it cannot
 be loaded, and `element.screen` is the object described under Methods.
 `demo/element.html` shows four of them side by side.
+
+### Text
+
+`textSource` prints text in a dot matrix font: 5 × 7 dots a character, with
+tails on g, j, p, q and y as a 9-pin printer has. Every font pixel is exactly
+one dot of the screen, so small text stays sharp. A character takes 6 dots
+across and a line takes 10 down, so a screen 600 CSS pixels wide with `cell: 2`
+holds 49 characters a line.
+
+```js
+import { dotScreen, textSource } from 'dot-screen';
+
+const text = textSource({ text: 'Hello', speed: 30, cursor: true });
+dotScreen(canvas, { source: text, cell: 2 });
+
+text.text = 'Hello again';     // replace it; with a speed, only the new part prints
+text.print('\nAnother line');  // or add to the end
+```
+
+To follow a text box as someone types:
+
+```js
+input.addEventListener('input', () => (text.text = input.value));
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `text` | `''` | the words; line breaks are kept |
+| `scale` | `1` | dots per font pixel; 2 doubles the size of the text |
+| `speed` | `0` | characters printed per second; 0 shows the text at once |
+| `align` | `'left'` | `'left'`, `'center'` or `'right'` |
+| `wrap` | `true` | break lines between words to fit the screen |
+| `follow` | `true` | when the text is longer than the screen, show the end of it |
+| `cursor` | `false` | a blinking block after the last printed character |
+| `padding` | `2` | dots left empty round the edge |
+| `letterSpacing` | `1` | font pixels between characters |
+| `lineSpacing` | `3` | font pixels between lines |
+
+`text.set({ … })` changes options, `text.restart()` prints again from the
+start, and `text.printed`, `text.printing` and `text.lines` report progress.
+
+The font covers the 95 printable ASCII characters. Accented letters print
+without the accent, curly quotes and long dashes print as plain ones, and
+anything else prints as a box.
+
+With the HTML element: `<dot-screen text="Hello" text-speed="30" text-cursor
+cell="2">`, plus `text-scale` and `text-align`. Changing the `text` attribute
+updates the screen.
 
 ### SVG
 
@@ -133,7 +183,12 @@ for more (see Speed).
 | Webcam | `await webcamSource()` |
 | GIF, animated WebP or PNG | `await loadSource(urlOrFile)` |
 | Another canvas | pass the canvas; it redraws every display frame |
-| Your own animation | any object with a `frame(now)` method that returns one of the above |
+| Text | `textSource({ text })` (see Text) |
+| Your own animation | any object with a `frame(now, grid)` method that returns one of the above |
+
+`frame` is given the time and the grid size, `{ cols, rows }`. A picture of
+exactly that many pixels is shown one pixel per dot, with no scaling, which is
+how the text stays sharp.
 
 `loadSource(urlOrFile)` picks the right kind from a URL, a `File` or a `Blob`.
 Sources it makes have a `close()` method to free them.

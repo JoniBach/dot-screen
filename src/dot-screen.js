@@ -12,7 +12,7 @@
  */
 
 const DEFAULTS = {
-  source: null, // image, video, canvas, ImageBitmap, or { frame(now) }
+  source: null, // image, video, canvas, ImageBitmap, or { frame(now, grid) }
   cell: 6, // grid pitch in CSS pixels
   dotSize: 0.9, // largest dot diameter as a fraction of the pitch, up to 2
   mode: 'size', // 'size' | 'opacity' | 'threshold' | 'dither' | function
@@ -167,7 +167,7 @@ export function dotScreen(canvas, options = {}) {
   /** Copy the current source frame into the sampler, one pixel per dot. */
   function sample(now) {
     let src = opts.source;
-    if (src && typeof src.frame === 'function') src = src.frame(now);
+    if (src && typeof src.frame === 'function') src = src.frame(now, { cols, rows });
     if (!src || !isReady(src)) return;
     const sw = src.videoWidth || src.naturalWidth || src.displayWidth || src.width;
     const sh = src.videoHeight || src.naturalHeight || src.displayHeight || src.height;
@@ -178,7 +178,10 @@ export function dotScreen(canvas, options = {}) {
     sctx.clearRect(0, 0, cols, rows);
     sctx.imageSmoothingEnabled = true;
     sctx.imageSmoothingQuality = 'high';
-    if (opts.fit === 'contain') {
+    if (sw === cols && sh === rows) {
+      // Already one pixel per dot (text, for one): copy it as it is.
+      sctx.drawImage(src, 0, 0);
+    } else if (opts.fit === 'contain') {
       let dw = cols;
       let dh = rows;
       if (srcAspect > gridAspect) dh = (rows * gridAspect) / srcAspect;
@@ -956,6 +959,8 @@ function bayerMatrix(size) {
   }
   return Float32Array.from(matrix, (v) => (v + 0.5) / (size * size));
 }
+
+export { textSource } from './dot-text.js';
 
 /** The default options, for reference. */
 export const defaults = Object.freeze({ ...DEFAULTS });

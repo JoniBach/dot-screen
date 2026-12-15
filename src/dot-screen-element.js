@@ -8,11 +8,13 @@
  *   src="url"        an image, GIF or video to load
  *   for="id"         an <img>, <video> or <canvas> already in the page
  *   webcam           the camera
+ *   text="words"     text in a dot matrix font (with text-scale, text-speed,
+ *                    text-align and text-cursor)
  *   element.source   anything dotScreen() accepts, set from script
  *
  * renderer="svg" draws with <circle> elements instead of a canvas.
  */
-import { defaults, dotScreen, loadSource, webcamSource } from './dot-screen.js';
+import { defaults, dotScreen, loadSource, textSource, webcamSource } from './dot-screen.js';
 
 // attribute -> [option, kind]
 const ATTRIBUTES = {
@@ -31,7 +33,8 @@ const ATTRIBUTES = {
   'pixel-ratio': ['pixelRatio', 'number'],
   invert: ['invert', 'flag'],
 };
-const SOURCE_ATTRIBUTES = ['src', 'for', 'webcam'];
+const TEXT_ATTRIBUTES = ['text', 'text-scale', 'text-speed', 'text-align', 'text-cursor'];
+const SOURCE_ATTRIBUTES = ['src', 'for', 'webcam', ...TEXT_ATTRIBUTES];
 
 const Base = globalThis.HTMLElement ?? class {};
 
@@ -42,6 +45,7 @@ export class DotScreenElement extends Base {
   #canvas = null;
   #given = null; // a source set from script; it wins over the attributes
   #owned = null; // a source this element loaded, and so must close
+  #text = null; // the text source, kept so that typing carries on
   #request = 0;
 
   constructor() {
@@ -78,7 +82,10 @@ export class DotScreenElement extends Base {
 
   attributeChangedCallback(name, before, after) {
     if (!this.#screen || before === after) return;
-    if (SOURCE_ATTRIBUTES.includes(name)) this.#loadSource();
+    const showingText = this.#text && this.#screen.options.source === this.#text;
+    if (showingText && TEXT_ATTRIBUTES.includes(name) && this.hasAttribute('text')) {
+      this.#text.set(this.#textOptions()); // change the words, keep the screen
+    } else if (SOURCE_ATTRIBUTES.includes(name)) this.#loadSource();
     else this.#screen.set(this.#options());
   }
 
@@ -121,6 +128,22 @@ export class DotScreenElement extends Base {
     return options;
   }
 
+  /** The text source, when the element shows text. */
+  get textSource() {
+    return this.#text;
+  }
+
+  #textOptions() {
+    const options = { text: this.getAttribute('text') ?? '' };
+    const scale = Number(this.getAttribute('text-scale'));
+    const speed = Number(this.getAttribute('text-speed'));
+    options.scale = scale > 0 ? scale : 1;
+    options.speed = speed > 0 ? speed : 0;
+    options.align = this.getAttribute('text-align') || 'left';
+    options.cursor = this.hasAttribute('text-cursor');
+    return options;
+  }
+
   #release() {
     this.#owned?.close?.();
     this.#owned = null;
@@ -143,6 +166,9 @@ export class DotScreenElement extends Base {
       } else if (this.hasAttribute('webcam')) {
         source = await webcamSource();
         owned = true;
+      } else if (this.hasAttribute('text')) {
+        this.#text ??= textSource();
+        source = this.#text.set(this.#textOptions());
       }
       if (request !== this.#request || screen !== this.#screen) {
         if (owned) source?.close?.(); // replaced while it was loading

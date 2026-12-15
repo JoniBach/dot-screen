@@ -10,7 +10,11 @@ export type DotMode =
     ) => number | { size?: number; alpha?: number } | null | undefined);
 
 export interface FrameSource {
-  frame(now: number): CanvasImageSource | null | undefined;
+  /**
+   * Called for every frame with the time and the grid size. A picture of
+   * exactly cols x rows pixels is shown one pixel per dot, with no scaling.
+   */
+  frame(now: number, grid: { cols: number; rows: number }): CanvasImageSource | null | undefined;
   animated?: boolean;
   close?(): void;
 }
@@ -82,6 +86,9 @@ export function animatedImageSource(
 export function webcamSource(
   constraints?: MediaTrackConstraints,
 ): Promise<HTMLVideoElement & { close(): void }>;
+
+export { textSource, printable, wrapLines } from './dot-text.js';
+export type { TextSource, TextSourceOptions } from './dot-text.js';
 
 export const defaults: Readonly<Required<DotScreenOptions>>;
 

@@ -506,10 +506,106 @@ await test('svg element: circles, updates and export', async (page) => {
   assert.equal(out.afterDestroy, 0);
 });
 
-await test('element demo page shows five screens', async (page) => {
+await test('text: font, wrapping, printing and the text attribute', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { printable, wrapLines } = await import('/src/dot-text.js');
+    const out = {};
+    out.printable = printable('caf\u00e9 \u201cx\u201d \u2014 \u2026\r\n\u20ac');
+    const wrapped = (text, width) => wrapLines(text, width).map(([a, b]) => text.slice(a, b));
+    out.wrap = wrapped('aaa bbb ccc', 7);
+    out.wrapLong = wrapped('abcdefghij kl', 4);
+    out.wrapBlank = wrapped('a\n\nb', 10);
+
+    // which dots are lit, as "col,row", read from the SVG export
+    const lit = (screen, pitch) =>
+      [...new DOMParser().parseFromString(screen.toSVG(), 'image/svg+xml').querySelectorAll('circle')]
+        .map((c) => `${Math.floor(c.getAttribute('cx') / pitch)},${Math.floor(c.getAttribute('cy') / pitch)}`)
+        .sort();
+    const canvas = (w, h) => {
+      const c = document.createElement('canvas');
+      c.style.cssText = `display:block;width:${w}px;height:${h}px`;
+      document.body.append(c);
+      return c;
+    };
+    const text = textSource({ text: 'I', padding: 0 });
+    const s = dotScreen(canvas(200, 100), { source: text, cell: 5, pixelRatio: 1, animate: false });
+    out.grid = s.grid;
+    out.I = lit(s, 5);
+    text.set({ text: 'p', scale: 2, padding: 1 });
+    s.render();
+    const p = lit(s, 5);
+    out.pCount = p.length;
+    out.pStemBottom = p.includes('1,17') && p.includes('2,18') && !p.includes('1,19');
+    out.hex = (() => {
+      // a hex grid has more rows than a square one; text must still land 1:1
+      s.set({ layout: 'hex' });
+      text.set({ text: 'I', scale: 1, padding: 0 });
+      s.render();
+      const dots = lit(s, 1).length;
+      s.set({ layout: 'square' });
+      return dots;
+    })();
+
+    // printing: 10 characters a second, the page follows the last line
+    const print = textSource({ text: 'one two three four five six seven', speed: 10, padding: 0 });
+    const page = { cols: 30, rows: 20 }; // five characters to a line
+    print.frame(1000, page);
+    print.frame(1500, page);
+    out.printed = [print.printed, print.printing, print.lines];
+    print.text = 'one two THREE';
+    out.afterEdit = print.printed; // the part that is unchanged and printed stays
+    print.frame(1600, page);
+    print.frame(9000, page);
+    out.done = [print.printed, print.printing];
+    print.print(' and more');
+    out.appended = [print.text, print.printed];
+    const still = textSource('abc');
+    still.frame(0, { cols: 30, rows: 20 });
+    out.instant = [still.printed, still.width, still.height];
+
+    // the element
+    await import('/src/dot-screen-element.js');
+    document.body.insertAdjacentHTML('beforeend', '<dot-screen id="t" text="Hi" cell="5" pixel-ratio="1" renderer="svg" style="width:200px;height:100px;aspect-ratio:auto"></dot-screen>');
+    const el = document.getElementById('t');
+    await new Promise(requestAnimationFrame);
+    const count = () => {
+      el.screen.render();
+      return [...el.shadowRoot.querySelectorAll('circle')].filter((c) => Number(c.getAttribute('r')) > 0).length;
+    };
+    const first = count();
+    const source = el.textSource;
+    el.setAttribute('text', 'Hi there');
+    el.setAttribute('text-scale', '2');
+    out.element = { first, second: count() > first, same: el.textSource === source, scale: el.textSource.options.scale, lines: el.textSource.lines };
+    return out;
+  });
+  assert.equal(out.printable, 'cafe "x" - ...\n\x7f');
+  assert.deepEqual(out.wrap, ['aaa bbb', 'ccc']);
+  assert.deepEqual(out.wrapLong, ['abcd', 'efgh', 'ij', 'kl']);
+  assert.deepEqual(out.wrapBlank, ['a', '', 'b']);
+  assert.deepEqual(out.grid, { cols: 40, rows: 20, dots: 800 });
+  // I: a full middle column with a serif at the top and bottom
+  assert.deepEqual(out.I, ['1,0', '1,6', '2,0', '2,1', '2,2', '2,3', '2,4', '2,5', '2,6', '3,0', '3,6'].sort());
+  assert.equal(out.pCount, 16 * 4, 'p has 16 font pixels, each 2 x 2 dots at scale 2');
+  assert.equal(out.pStemBottom, true, 'the stem of p hangs two rows below the baseline');
+  assert.equal(out.hex, 11);
+  assert.deepEqual(out.printed, [5, true, ['one', 'two', 'three', 'four', 'five', 'six', 'seven']]);
+  assert.equal(out.afterEdit, 5);
+  assert.deepEqual(out.done, [13, false]);
+  assert.deepEqual(out.appended, ['one two THREE and more', 13]);
+  assert.deepEqual(out.instant, [3, 30, 20]);
+  assert.ok(out.element.first > 10, `dots for "Hi": ${out.element.first}`);
+  assert.deepEqual(
+    { ...out.element, first: 0 },
+    { first: 0, second: true, same: true, scale: 2, lines: ['Hi', 'the', 're'] },
+  );
+});
+
+await test('element demo page shows six screens', async (page) => {
   await page.goto(`${base}/demo/element.html`);
   await page.waitForFunction(
-    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 5,
+    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 6,
   );
   await page.waitForTimeout(300);
   await page.screenshot({ path: '/tmp/dot-screen-element.png' });
