@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dot-screen demo</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: dark;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        color: #ddd;
+      }
+      #screen {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #panel {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        width: 250px;
+        max-height: calc(100% - 24px);
+        overflow: auto;
+        box-sizing: border-box;
+        padding: 12px 14px;
+        background: rgba(20, 20, 20, 0.88);
+        border: 1px solid #333;
+        border-radius: 10px;
+        backdrop-filter: blur(6px);
+      }
+      #panel summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      #panel label {
+        display: grid;
+        grid-template-columns: 84px 1fr 38px;
+        align-items: center;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      #panel label.check {
+        grid-template-columns: 84px 1fr;
+      }
+      #panel input[type='range'],
+      #panel select {
+        width: 100%;
+        min-width: 0;
+      }
+      #panel output {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        color: #999;
+      }
+      .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      button {
+        font: inherit;
+        padding: 5px 10px;
+        border-radius: 6px;
+        border: 1px solid #555;
+        background: #2a2a2a;
+        color: #eee;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #3a3a3a;
+      }
+      #status {
+        margin-top: 10px;
+        color: #999;
+        font-variant-numeric: tabular-nums;
+      }
+      #status.error {
+        color: #ff8a80;
+      }
+      body.dragging #screen {
+        outline: 3px dashed #888;
+        outline-offset: -12px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="screen"></canvas>
+
+    <details id="panel" open>
+      <summary>dot-screen</summary>
+
+      <div class="buttons">
+        <button id="demo" type="button">Demo animation</button>
+        <button id="open" type="button">Open file…</button>
+        <button id="webcam" type="button">Webcam</button>
+      </div>
+      <input id="file" type="file" accept="image/*,video/*" hidden />
+
+      <label>
+        Shading
+        <select id="mode">
+          <option value="size">Dot size</option>
+          <option value="opacity">Opacity</option>
+          <option value="dither">Dither (on/off)</option>
+          <option value="threshold">Threshold (on/off)</option>
+        </select>
+        <span></span>
+      </label>
+      <label>
+        Grid
+        <select id="layout">
+          <option value="square">Square</option>
+          <option value="hex">Hexagonal</option>
+        </select>
+        <span></span>
+      </label>
+      <label>
+        Fit
+        <select id="fit">
+          <option value="cover">Cover</option>
+          <option value="contain">Contain</option>
+          <option value="fill">Stretch</option>
+        </select>
+        <span></span>
+      </label>
+      <label>Pitch <input id="cell" type="range" min="2" max="24" step="0.5" value="6" /><output></output></label>
+      <label>Dot size <input id="dotSize" type="range" min="0.3" max="1.5" step="0.05" value="0.9" /><output></output></label>
+      <label>Contrast <input id="contrast" type="range" min="0.2" max="3" step="0.05" value="1" /><output></output></label>
+      <label>Brightness <input id="brightness" type="range" min="-0.5" max="0.5" step="0.01" value="0" /><output></output></label>
+      <label>Gamma <input id="gamma" type="range" min="0.3" max="3" step="0.05" value="1" /><output></output></label>
+      <label>Threshold <input id="threshold" type="range" min="0.05" max="0.95" step="0.01" value="0.5" /><output></output></label>
+      <label class="check">Invert <input id="invert" type="checkbox" /></label>
+      <label class="check">Dots <input id="color" type="color" value="#ffffff" /></label>
+      <label class="check">Background <input id="background" type="color" value="#000000" /></label>
+
+      <div id="status"></div>
+    </details>
+
+    <script type="module">
+      import { dotScreen, loadSource, webcamSource } from '../src/dot-screen.js';
+
+      const $ = (id) => document.getElementById(id);
+      const status = $('status');
+
+      // A generated animation, so the page shows something before any file is
+      // opened. Any object with a frame(now) method can be a source.
+      function demoSource() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 480;
+        canvas.height = 300;
+        const g = canvas.getContext('2d');
+        return {
+          animated: true,
+          frame(now) {
+            const t = now / 1000;
+            const { width: w, height: h } = canvas;
+            const sweep = g.createLinearGradient(0, 0, w, h);
+            sweep.addColorStop(0, '#000');
+            sweep.addColorStop(1, '#555');
+            g.fillStyle = sweep;
+            g.fillRect(0, 0, w, h);
+            g.globalCompositeOperation = 'lighter';
+            for (let k = 0; k < 5; k++) {
+              const x = w * (0.5 + 0.42 * Math.sin(t * (0.5 + k * 0.13) + k * 2.1));
+              const y = h * (0.5 + 0.4 * Math.cos(t * (0.4 + k * 0.17) + k));
+              const r = h * (0.22 + 0.1 * Math.sin(t * 0.7 + k));
+              const blob = g.createRadialGradient(x, y, 0, x, y, r);
+              blob.addColorStop(0, 'rgba(255,255,255,0.9)');
+              blob.addColorStop(1, 'rgba(255,255,255,0)');
+              g.fillStyle = blob;
+              g.fillRect(x - r, y - r, r * 2, r * 2);
+            }
+            g.globalCompositeOperation = 'source-over';
+            g.save();
+            g.translate(w / 2, h / 2);
+            g.rotate(Math.sin(t * 0.6) * 0.15);
+            g.font = '700 84px system-ui, sans-serif';
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.fillStyle = '#000';
+            g.fillText('dots', 3, 3);
+            g.fillStyle = '#fff';
+            g.fillText('dots', 0, 0);
+            g.restore();
+            return canvas;
+          },
+        };
+      }
+
+      const screen = dotScreen($('screen'), { source: demoSource() });
+      window.screenApi = screen; // handy in the console
+
+      let current = null;
+      async function use(makeSource, label) {
+        try {
+          status.className = '';
+          status.textContent = `Loading ${label}…`;
+          const source = await makeSource();
+          current?.close?.();
+          current = source;
+          screen.setSource(source);
+          sourceLabel = label;
+        } catch (error) {
+          status.className = 'error';
+          status.textContent = error.message;
+          console.error(error);
+        }
+      }
+
+      $('demo').onclick = () => use(async () => demoSource(), 'demo animation');
+      $('webcam').onclick = () => use(() => webcamSource(), 'webcam');
+      $('open').onclick = () => $('file').click();
+      $('file').onchange = (event) => {
+        const file = event.target.files[0];
+        if (file) use(() => loadSource(file), file.name);
+        event.target.value = '';
+      };
+
+      addEventListener('dragover', (event) => {
+        event.preventDefault();
+        document.body.classList.add('dragging');
+      });
+      addEventListener('dragleave', () => document.body.classList.remove('dragging'));
+      addEventListener('drop', (event) => {
+        event.preventDefault();
+        document.body.classList.remove('dragging');
+        const file = event.dataTransfer.files[0];
+        if (file) use(() => loadSource(file), file.name);
+      });
+
+      for (const id of ['cell', 'dotSize', 'contrast', 'brightness', 'gamma', 'threshold']) {
+        const input = $(id);
+        const show = () => (input.nextElementSibling.textContent = Number(input.value).toFixed(2).replace(/\.?0+$/, ''));
+        input.oninput = () => {
+          screen.set({ [id]: Number(input.value) });
+          show();
+        };
+        show();
+      }
+      for (const id of ['mode', 'layout', 'fit', 'color', 'background']) {
+        $(id).oninput = (event) => screen.set({ [id]: event.target.value });
+      }
+      $('invert').onchange = (event) => screen.set({ invert: event.target.checked });
+
+      // Display frames per second; it drops when drawing the dots is too slow.
+      let sourceLabel = 'demo animation';
+      let frames = 0;
+      const count = () => {
+        frames++;
+        requestAnimationFrame(count);
+      };
+      requestAnimationFrame(count);
+      setInterval(() => {
+        if (status.className === 'error') return;
+        const { cols, rows, dots } = screen.grid;
+        const moving = screen.running ? ` · ${frames} fps` : ' · still';
+        status.textContent = `${sourceLabel} · ${cols}×${rows} = ${dots.toLocaleString()} dots${moving}`;
+        frames = 0;
+      }, 1000);
+    </script>
+  </body>
+</html>

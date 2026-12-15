@@ -1,0 +1,42 @@
+{
+  "name": "dot-screen",
+  "version": "0.1.0",
+  "description": "Draw images, video and animation as a grid of tiny monochrome circles on a canvas.",
+  "type": "module",
+  "main": "./src/dot-screen.js",
+  "module": "./src/dot-screen.js",
+  "types": "./src/dot-screen.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/dot-screen.d.ts",
+      "default": "./src/dot-screen.js"
+    },
+    "./element": {
+      "types": "./src/dot-screen-element.d.ts",
+      "default": "./src/dot-screen-element.js"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "sideEffects": [
+    "./src/dot-screen-element.js"
+  ],
+  "scripts": {
+    "demo": "node test/serve.mjs",
+    "test": "node test/browser.test.mjs"
+  },
+  "keywords": [
+    "halftone",
+    "canvas",
+    "dots",
+    "monochrome",
+    "video",
+    "gif",
+    "custom-element"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
+  }
+}

@@ -1,0 +1,190 @@
+# dot-screen
+
+dot-screen draws a picture, a video or any animation as a grid of tiny
+single-colour circles on a canvas. The picture is reduced to brightness, and
+each circle shows the brightness at its place by its size, its opacity, or by
+being on or off.
+
+It is one plain JavaScript module with no dependencies. It needs only a
+`<canvas>` element, so it works in a bare HTML page and inside React, Vue,
+Svelte or any other framework.
+
+## Try it
+
+```sh
+npm run demo        # then open http://127.0.0.1:8080/demo/
+                    # and http://127.0.0.1:8080/demo/element.html
+```
+
+The demo starts with a generated animation. Open or drop in an image, a GIF or
+a video, or turn on the webcam, and change the shading, grid and tone live.
+
+## Use it
+
+```html
+<canvas id="screen" style="width: 100%; height: 400px"></canvas>
+<video id="clip" src="clip.mp4" muted loop autoplay playsinline></video>
+
+<script type="module">
+  import { dotScreen } from './src/dot-screen.js';
+
+  const screen = dotScreen(document.getElementById('screen'), {
+    source: document.getElementById('clip'),
+    cell: 5,
+    mode: 'size',
+  });
+
+  screen.set({ mode: 'dither', color: '#7CFC9A' }); // change anything later
+</script>
+```
+
+Give the canvas a size in CSS. dot-screen matches the canvas bitmap to that
+size and to the display's pixel ratio, and follows it when it changes.
+
+### As an HTML element
+
+Load `dot-screen-element.js` once and the `<dot-screen>` element works in any
+HTML, with no script of your own:
+
+```html
+<script type="module" src="./src/dot-screen-element.js"></script>
+
+<dot-screen src="clip.mp4" mode="size" cell="5"></dot-screen>
+<dot-screen for="my-video" mode="dither" color="#7CFC9A"></dot-screen>
+```
+
+The element is a block 16:9 box by default; size it with CSS like any other.
+Its picture comes from one of:
+
+| Attribute or property | Picture |
+|---|---|
+| `src="url"` | an image, GIF or video to load |
+| `for="id"` | an `<img>`, `<video>` or `<canvas>` already in the page |
+| `webcam` | the camera |
+| `element.source = …` | anything in the Sources table below, set from script |
+
+Every option in the Options table is an attribute of the same name, with
+`dotSize` and `pixelRatio` written `dot-size` and `pixel-ratio`. `invert` and
+`preserve` are on when present. `background="none"` gives a transparent screen.
+The element fires `load` when its picture is ready and `error` when it cannot
+be loaded, and `element.screen` is the object described under Methods.
+`demo/element.html` shows four of them side by side.
+
+### Sources
+
+| Source | How |
+|---|---|
+| Image | an `<img>` element or an `ImageBitmap` |
+| Video | a `<video>` element; it redraws every display frame |
+| Webcam | `await webcamSource()` |
+| GIF, animated WebP or PNG | `await loadSource(urlOrFile)` |
+| Another canvas | pass the canvas; it redraws every display frame |
+| Your own animation | any object with a `frame(now)` method that returns one of the above |
+
+`loadSource(urlOrFile)` picks the right kind from a URL, a `File` or a `Blob`.
+Sources it makes have a `close()` method to free them.
+
+Pictures and videos from another site need CORS headers and the `crossorigin`
+attribute, because the browser will not let a page read their pixels otherwise.
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `source` | `null` | what to show (see above) |
+| `cell` | `6` | distance between dot centres, in CSS pixels |
+| `dotSize` | `0.9` | largest dot diameter as a fraction of `cell`; above 1 the dots merge (up to 2) |
+| `mode` | `'size'` | how brightness is shown (see below) |
+| `layout` | `'square'` | `'square'` or `'hex'` (every other row shifted half a cell) |
+| `color` | `'#ffffff'` | dot colour, any CSS colour |
+| `background` | `'#000000'` | any CSS colour, or `null` for a transparent canvas |
+| `invert` | `false` | `true` puts the dots on the dark parts of the picture |
+| `brightness` | `0` | added to the brightness, from -1 to 1 |
+| `contrast` | `1` | contrast multiplier around mid grey |
+| `gamma` | `1` | above 1 darkens the mid tones, below 1 lightens them |
+| `threshold` | `0.5` | cut-off for the `'threshold'` mode |
+| `fit` | `'cover'` | `'cover'`, `'contain'` or `'fill'`, as in CSS `object-fit` |
+| `fps` | `0` | frame rate cap for moving sources; 0 means every display frame |
+| `animate` | `'auto'` | `'auto'` redraws moving sources only; `true` or `false` forces it |
+| `pixelRatio` | `0` | 0 uses the device's pixel ratio |
+| `autoSize` | `true` | match the canvas bitmap to its CSS size |
+| `renderer` | `'auto'` | `'webgl'`, `'2d'`, or `'auto'` (WebGL where there is one) |
+| `preserve` | `false` | WebGL only: keep the picture readable for `canvas.toDataURL()` |
+
+`renderer` and `preserve` are fixed when the screen is made.
+
+For dark dots on paper, as in print: `{ color: '#111', background: '#f4efe6', invert: true }`.
+
+### Shading modes
+
+| Mode | Each dot is |
+|---|---|
+| `'size'` | larger where the picture is brighter (a halftone); the dot's area follows brightness |
+| `'opacity'` | full size, and more opaque where the picture is brighter (an LED panel) |
+| `'dither'` | fully on or off, in a fixed pattern that keeps the grey levels (a flip-dot display) |
+| `'threshold'` | fully on where brightness passes `threshold`, otherwise off |
+| a function | whatever you return |
+
+A function receives `(brightness, col, row)`, with brightness from 0 to 1 after
+the tone options, and returns a size from 0 to 1 or `{ size, alpha }`:
+
+```js
+dotScreen(canvas, {
+  source,
+  mode: (v, col, row) => ({ size: v > 0.5 ? 1 : 0.4, alpha: v }),
+});
+```
+
+### Methods
+
+| Method | Does |
+|---|---|
+| `set(options)` | changes the options given and redraws |
+| `setSource(source)` | swaps the source |
+| `render()` | draws one frame now |
+| `start()` / `stop()` | starts or stops redrawing every frame |
+| `destroy()` | stops and frees everything |
+| `grid` | `{ cols, rows, dots }` for the current size |
+| `running`, `renderer`, `options` | the current state |
+
+## How it works
+
+1. The source frame is drawn onto a hidden canvas with one pixel per dot.
+2. Each pixel becomes a brightness (Rec. 709 luma), adjusted by the tone options.
+3. The shading mode turns brightness into a size and an opacity for that dot.
+4. A WebGL fragment shader draws every circle in one pass. Where WebGL is
+   missing, a Canvas 2D renderer stamps pre-drawn dots instead.
+
+## Speed
+
+Measured on a 2019 laptop with integrated graphics (Intel Iris Plus 645), in
+Chrome at 1280 × 720, the script time per frame was:
+
+| Dots | Script time per frame |
+|---|---|
+| 25,000 | 5 ms |
+| 100,000 | 9 ms |
+| 230,000 | 20 ms |
+
+The Canvas 2D fallback is far slower: about 5 ms per thousand dots on the same
+laptop, so it suits grids of a few thousand dots.
+
+## Browser support
+
+Any current browser. Animated GIFs need the `ImageDecoder` API, which Chrome,
+Edge and recent Firefox have; in a browser without it a GIF shows its first
+frame. Only Chrome has been tested so far.
+
+## Tests
+
+```sh
+npm install
+npm test
+```
+
+The tests run the demo and both renderers in headless Chrome, using the Chrome
+already installed. Set `CHROME=/path/to/chrome` to use another one.
+
+## Licence
+
+MIT

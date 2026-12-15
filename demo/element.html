@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dot-screen element</title>
+    <link rel="icon" href="data:," />
+    <script type="module" src="../src/dot-screen-element.js"></script>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #111;
+        color: #ddd;
+        font: 15px/1.5 system-ui, sans-serif;
+      }
+      main {
+        max-width: 900px;
+        margin: auto;
+        display: grid;
+        gap: 24px;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        margin-top: 6px;
+        color: #999;
+      }
+      code {
+        color: #cde;
+      }
+      #drawing {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <!-- A source canvas, drawn by the script at the bottom of the page. -->
+      <canvas id="drawing" width="320" height="180"></canvas>
+
+      <figure>
+        <dot-screen for="drawing" cell="5"></dot-screen>
+        <figcaption><code>&lt;dot-screen for="drawing" cell="5"&gt;</code></figcaption>
+      </figure>
+      <figure>
+        <dot-screen for="drawing" mode="dither" cell="4" color="#7CFC9A"></dot-screen>
+        <figcaption><code>mode="dither" color="#7CFC9A"</code></figcaption>
+      </figure>
+      <figure>
+        <dot-screen for="drawing" layout="hex" cell="7" dot-size="1.1" color="#111" background="#f4efe6" invert></dot-screen>
+        <figcaption><code>layout="hex" color="#111" background="#f4efe6" invert</code></figcaption>
+      </figure>
+      <figure>
+        <dot-screen for="drawing" mode="opacity" cell="6" color="#ffb347"></dot-screen>
+        <figcaption><code>mode="opacity" color="#ffb347"</code></figcaption>
+      </figure>
+    </main>
+
+    <script>
+      // Any picture will do; this one is a few soft lights drifting about.
+      const canvas = document.getElementById('drawing');
+      const g = canvas.getContext('2d');
+      function paint(now) {
+        const t = now / 1000;
+        g.globalCompositeOperation = 'source-over';
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, 320, 180);
+        g.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 4; k++) {
+          const x = 160 + 130 * Math.sin(t * (0.5 + k * 0.2) + k * 2);
+          const y = 90 + 70 * Math.cos(t * (0.4 + k * 0.15) + k);
+          const light = g.createRadialGradient(x, y, 0, x, y, 70);
+          light.addColorStop(0, 'rgba(255,255,255,0.9)');
+          light.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = light;
+          g.fillRect(0, 0, 320, 180);
+        }
+        requestAnimationFrame(paint);
+      }
+      requestAnimationFrame(paint);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,83 @@
+export type DotMode =
+  | 'size'
+  | 'opacity'
+  | 'threshold'
+  | 'dither'
+  | ((
+      brightness: number,
+      col: number,
+      row: number,
+    ) => number | { size?: number; alpha?: number } | null | undefined);
+
+export interface FrameSource {
+  frame(now: number): CanvasImageSource | null | undefined;
+  animated?: boolean;
+  close?(): void;
+}
+
+export type DotSource = CanvasImageSource | FrameSource;
+
+export interface DotScreenOptions {
+  source?: DotSource | null;
+  /** Grid pitch in CSS pixels. Default 6. */
+  cell?: number;
+  /** Largest dot diameter as a fraction of the pitch, up to 2. Default 0.9. */
+  dotSize?: number;
+  mode?: DotMode;
+  layout?: 'square' | 'hex';
+  color?: string;
+  /** Any CSS colour, or null for a transparent canvas. */
+  background?: string | null;
+  invert?: boolean;
+  brightness?: number;
+  contrast?: number;
+  gamma?: number;
+  threshold?: number;
+  fit?: 'cover' | 'contain' | 'fill';
+  /** Frame rate cap, 0 for every display frame. */
+  fps?: number;
+  animate?: 'auto' | boolean;
+  /** 0 uses the device's pixel ratio. */
+  pixelRatio?: number;
+  autoSize?: boolean;
+  /** Fixed once the screen is made. Default 'auto'. */
+  renderer?: 'auto' | 'webgl' | '2d';
+  /** WebGL only: keep the picture readable for toDataURL(). */
+  preserve?: boolean;
+}
+
+export interface DotScreen {
+  readonly canvas: HTMLCanvasElement;
+  readonly options: Required<DotScreenOptions>;
+  readonly running: boolean;
+  readonly renderer: 'webgl' | '2d';
+  readonly grid: { cols: number; rows: number; dots: number };
+  render(now?: number): void;
+  start(): DotScreen;
+  stop(): DotScreen;
+  set(changes: DotScreenOptions): DotScreen;
+  setSource(source: DotSource | null): DotScreen;
+  destroy(): void;
+}
+
+export function dotScreen(
+  canvas: HTMLCanvasElement,
+  options?: DotScreenOptions,
+): DotScreen;
+
+export function loadSource(
+  input: string | Blob,
+): Promise<DotSource & { close?(): void }>;
+
+export function animatedImageSource(
+  data: Blob | ArrayBuffer,
+  type?: string,
+): Promise<FrameSource & { width: number; height: number; frameCount: number; duration: number }>;
+
+export function webcamSource(
+  constraints?: MediaTrackConstraints,
+): Promise<HTMLVideoElement & { close(): void }>;
+
+export const defaults: Readonly<Required<DotScreenOptions>>;
+
+export default dotScreen;

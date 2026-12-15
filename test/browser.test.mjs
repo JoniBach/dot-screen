@@ -1,0 +1,446 @@
+// Browser tests, run in headless Chrome:  npm test
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { serve } from './serve.mjs';
+
+// playwright-core drives the Chrome already installed; set CHROME to another binary.
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+
+/** A tiny animated GIF: one solid 8x8 frame per palette index given. */
+function makeGif(frameColours, delayCs = 20) {
+  const bytes = [];
+  const push = (...values) => bytes.push(...values);
+  const word = (n) => [n & 255, n >> 8];
+  push(...Buffer.from('GIF89a'), ...word(8), ...word(8), 0x81, 0, 0);
+  push(0, 0, 0, 255, 255, 255, 128, 128, 128, 0, 0, 0); // black, white, grey
+  push(0x21, 0xff, 11, ...Buffer.from('NETSCAPE2.0'), 3, 1, 0, 0, 0); // loop
+  for (const colour of frameColours) {
+    push(0x21, 0xf9, 4, 0, ...word(delayCs), 0, 0);
+    push(0x2c, ...word(0), ...word(0), ...word(8), ...word(8), 0);
+    // LZW with a clear code before every pixel, so codes stay 3 bits wide.
+    const codes = [];
+    for (let i = 0; i < 64; i++) codes.push(4, colour);
+    codes.push(5);
+    const data = [];
+    let acc = 0;
+    let bits = 0;
+    for (const code of codes) {
+      acc |= code << bits;
+      bits += 3;
+      while (bits >= 8) {
+        data.push(acc & 255);
+        acc >>= 8;
+        bits -= 8;
+      }
+    }
+    if (bits) data.push(acc & 255);
+    push(2, data.length, ...data, 0);
+  }
+  push(0x3b);
+  return bytes;
+}
+
+const server = await serve(0);
+const base = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({
+  ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' }),
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+});
+const results = [];
+let failed = 0;
+let kind = ''; // renderer under test: 'webgl' or '2d'
+
+async function test(name, body) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  try {
+    const note = await body(page);
+    assert.deepEqual(errors, [], 'page errors');
+    results.push(`ok   ${kind ? `[${kind}] ` : ''}${name}${note ? ` (${note})` : ''}`);
+  } catch (error) {
+    failed++;
+    results.push(`FAIL ${kind ? `[${kind}] ` : ''}${name}\n     ${String(error.message).replace(/\n/g, '\n     ')}`);
+  } finally {
+    await page.close();
+  }
+}
+
+/** Open the blank page with helpers for building screens and reading them. */
+async function blank(page) {
+  await page.goto(`${base}/test/blank.html`);
+  await page.evaluate(async (renderer) => {
+    const lib = await import('/src/dot-screen.js');
+    Object.assign(window, lib);
+    window.RENDERER = renderer;
+    window.solid = (...greys) => {
+      // A source canvas with equal vertical bands of the given grey levels.
+      const c = document.createElement('canvas');
+      c.width = greys.length * 20;
+      c.height = 20;
+      const g = c.getContext('2d');
+      greys.forEach((grey, i) => {
+        g.fillStyle = `rgb(${grey},${grey},${grey})`;
+        g.fillRect(i * 20, 0, 20, 20);
+      });
+      return c;
+    };
+    window.make = (options, width = 200, height = 100) => {
+      const canvas = document.createElement('canvas');
+      canvas.style.cssText = `display:block;width:${width}px;height:${height}px`;
+      document.body.append(canvas);
+      const screen = window.dotScreen(canvas, {
+        pixelRatio: 1,
+        cell: 10,
+        animate: false,
+        renderer,
+        preserve: true,
+        ...options,
+      });
+      if (screen.renderer !== renderer) throw new Error(`got the ${screen.renderer} renderer`);
+      return screen;
+    };
+    // Copy the screen to a 2D canvas, so both renderers are read the same way.
+    window.snap = (screen) => {
+      const copy = document.createElement('canvas');
+      copy.width = screen.canvas.width;
+      copy.height = screen.canvas.height;
+      const g = copy.getContext('2d', { willReadFrequently: true });
+      g.drawImage(screen.canvas, 0, 0);
+      return g;
+    };
+    window.red = (screen, x, y) => window.snap(screen).getImageData(x, y, 1, 1).data[0];
+    window.coverage = (screen, x, y, w, h) => {
+      const { data } = window.snap(screen).getImageData(x, y, w, h);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i];
+      return sum / 255 / (w * h);
+    };
+  }, kind);
+}
+
+await test('demo page animates without errors', async (page) => {
+  await page.goto(`${base}/demo/`);
+  await page.waitForFunction(() => window.screenApi?.running);
+  await page.waitForTimeout(600);
+  const info = await page.evaluate(() => {
+    const s = window.screenApi;
+    const c = document.createElement('canvas');
+    c.width = s.canvas.width;
+    c.height = s.canvas.height;
+    s.render(); // a WebGL canvas can only be read straight after drawing
+    c.getContext('2d').drawImage(s.canvas, 0, 0);
+    const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    let lit = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 128) lit++;
+    return { lit: lit / (data.length / 4), grid: s.grid, w: c.width, h: c.height, renderer: s.renderer };
+  });
+  assert.equal(info.w, 1280);
+  assert.equal(info.h, 720);
+  assert.ok(info.lit > 0.02 && info.lit < 0.9, `lit fraction ${info.lit}`);
+  await page.screenshot({ path: process.env.SHOT || '/tmp/dot-screen-demo.png' });
+  assert.equal(info.renderer, 'webgl');
+  return `${info.grid.dots} dots, ${info.renderer}`;
+});
+
+for (kind of ['webgl', '2d']) {
+await test('size mode: dot area follows brightness', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(() => {
+    const s = make({ source: solid(0, 128, 255), fit: 'fill', cell: 20 }, 600, 200);
+    return {
+      grid: s.grid,
+      black: coverage(s, 0, 0, 200, 200),
+      grey: coverage(s, 200, 0, 200, 200),
+      white: coverage(s, 400, 0, 200, 200),
+      centreWhite: red(s, 410, 10),
+      cornerWhite: red(s, 400, 0),
+    };
+  });
+  assert.deepEqual(out.grid, { cols: 30, rows: 10, dots: 300 });
+  const full = (Math.PI / 4) * 0.9 * 0.9;
+  assert.ok(out.black < 0.01, `black ${out.black}`);
+  assert.ok(Math.abs(out.white - full) < 0.03, `white ${out.white} vs ${full}`);
+  assert.ok(Math.abs(out.grey - full * 0.5) < 0.04, `grey ${out.grey} vs ${full / 2}`);
+  assert.equal(out.centreWhite, 255);
+  assert.equal(out.cornerWhite, 0);
+});
+
+await test('opacity, threshold, dither and invert', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(() => {
+    const source = solid(60, 128, 200);
+    const centre = (s) => [10, 310, 510].map((x) => red(s, x, 10));
+    const opacity = make({ source, fit: 'fill', cell: 20, mode: 'opacity' }, 600, 200);
+    const threshold = make({ source, fit: 'fill', cell: 20, mode: 'threshold' }, 600, 200);
+    const dither = make({ source, fit: 'fill', cell: 20, mode: 'dither' }, 600, 200);
+    const inverted = make({ source, fit: 'fill', cell: 20, mode: 'threshold', invert: true }, 600, 200);
+    const on = (s, x) => {
+      let n = 0;
+      for (let row = 0; row < 10; row++)
+        for (let col = 0; col < 10; col++) if (red(s, x + col * 20 + 10, row * 20 + 10) > 128) n++;
+      return n;
+    };
+    return {
+      opacity: centre(opacity),
+      threshold: centre(threshold),
+      inverted: centre(inverted),
+      dither: [on(dither, 0), on(dither, 200), on(dither, 400)],
+    };
+  });
+  for (const [i, want] of [60, 128, 200].entries()) {
+    assert.ok(Math.abs(out.opacity[i] - want) <= 6, `opacity ${out.opacity[i]} vs ${want}`);
+  }
+  assert.deepEqual(out.threshold, [0, 255, 255]);
+  assert.deepEqual(out.inverted, [255, 0, 0]);
+  for (const [i, want] of [24, 50, 78].entries()) {
+    assert.ok(Math.abs(out.dither[i] - want) <= 8, `dither ${out.dither[i]} of 100 vs ${want}`);
+  }
+  return `dither ${out.dither.join('/')} of 100`;
+});
+
+await test('custom mode, hex layout, set() and transparent background', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(() => {
+    const s = make({
+      source: solid(255),
+      cell: 20,
+      background: null,
+      mode: (v, col, row) => ((col + row) % 2 ? 0 : { size: 1, alpha: 0.5 }),
+    });
+    const alphaAt = (x, y) => snap(s).getImageData(x, y, 1, 1).data[3];
+    const custom = [alphaAt(10, 10), alphaAt(30, 10), alphaAt(0, 0)];
+    s.set({ mode: 'size', layout: 'hex', color: '#ff0000', background: '#000' });
+    const hex = { grid: s.grid, firstRow: red(s, 10, 9), secondRow: red(s, 20, 26) };
+    s.set({ cell: 5 });
+    const fine = s.grid;
+    s.canvas.style.width = '300px';
+    return new Promise((resolve) =>
+      setTimeout(() => resolve({ custom, hex, fine, resized: s.grid, width: s.canvas.width }), 100),
+    );
+  });
+  assert.ok(Math.abs(out.custom[0] - 128) <= 4, `alpha ${out.custom[0]}`);
+  assert.equal(out.custom[1], 0);
+  assert.equal(out.custom[2], 0);
+  assert.deepEqual(out.hex.grid, { cols: 10, rows: 5, dots: 50 });
+  assert.equal(out.hex.firstRow, 255);
+  assert.equal(out.hex.secondRow, 255);
+  assert.deepEqual(out.fine, { cols: 40, rows: 23, dots: 920 });
+  assert.equal(out.width, 300);
+  assert.equal(out.resized.cols, 60);
+});
+
+await test('fit: contain leaves the margins empty', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(() => {
+    const s = make({ source: solid(255), fit: 'contain', cell: 10 }, 400, 100);
+    return [red(s, 5, 55), red(s, 205, 55), red(s, 395, 55)];
+  });
+  assert.deepEqual(out, [0, 255, 0]);
+});
+
+await test('still image element renders once it loads', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const blob = await new Promise((done) => solid(255, 0).toBlob(done));
+    const img = new Image();
+    img.src = URL.createObjectURL(blob);
+    const s = make({ source: img, fit: 'fill', animate: 'auto' });
+    const before = red(s, 5, 5);
+    await img.decode();
+    await new Promise((done) => setTimeout(done, 50));
+    const viaLoader = await loadSource(blob);
+    return { before, after: [red(s, 5, 5), red(s, 195, 5)], running: s.running, tag: viaLoader.tagName };
+  });
+  assert.deepEqual(out, { before: 0, after: [255, 0], running: false, tag: 'IMG' });
+});
+
+await test('animated GIF plays frame by frame', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async (bytes) => {
+    const file = new File([new Uint8Array(bytes)], 'blink.gif', { type: 'image/gif' });
+    const source = await loadSource(file);
+    source.frame(1000); // the loop starts at the first frame asked for
+    const s = make({ source, animate: false });
+    const at = (ms) => {
+      s.render(1000 + ms);
+      return red(s, 5, 5);
+    };
+    const seen = [at(0), at(100), at(250), at(450), at(650), at(900)];
+    s.set({ animate: 'auto' });
+    return { frames: source.frameCount, duration: source.duration, seen, running: s.running };
+  }, makeGif([0, 1, 2]));
+  assert.equal(out.frames, 3);
+  assert.equal(out.duration, 600);
+  // black, black, white, grey (r = sqrt(0.5) of the dot, centre still lit), black, white
+  assert.deepEqual(out.seen, [0, 0, 255, 255, 0, 255]);
+  assert.equal(out.running, true);
+});
+
+await test('video and webcam sources animate', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    // Record a short clip of a canvas that turns from black to white.
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext('2d');
+    const recorder = new MediaRecorder(c.captureStream(30), { mimeType: 'video/webm' });
+    const chunks = [];
+    recorder.ondataavailable = (event) => chunks.push(event.data);
+    recorder.start();
+    const began = performance.now();
+    await new Promise((done) => {
+      const paint = () => {
+        const t = performance.now() - began;
+        g.fillStyle = t < 400 ? '#000' : '#fff';
+        g.fillRect(0, 0, 64, 64);
+        if (t < 900) requestAnimationFrame(paint);
+        else done();
+      };
+      paint();
+    });
+    await new Promise((done) => {
+      recorder.onstop = done;
+      recorder.stop();
+    });
+    const video = await loadSource(new File(chunks, 'clip.webm', { type: 'video/webm' }));
+    const s = make({ source: video, animate: 'auto' });
+    const seen = new Set();
+    const until = performance.now() + 2500;
+    while (performance.now() < until && seen.size < 2) {
+      await new Promise(requestAnimationFrame);
+      seen.add(red(s, 5, 5) > 128 ? 'white' : 'black');
+    }
+    video.close();
+
+    const cam = await webcamSource();
+    s.setSource(cam);
+    await new Promise((done) => setTimeout(done, 300));
+    const camLit = coverage(s, 0, 0, 200, 100);
+    cam.close();
+    s.destroy();
+    return { tag: video.tagName, seen: [...seen].sort(), camLit, running: s.running };
+  });
+  assert.equal(out.tag, 'VIDEO');
+  assert.deepEqual(out.seen, ['black', 'white']);
+  assert.ok(out.camLit > 0.01, `webcam coverage ${out.camLit}`);
+  assert.equal(out.running, false);
+});
+
+
+await test('<dot-screen> element', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async (renderer) => {
+    const { DotScreenElement } = await import('/src/dot-screen-element.js');
+    const source = solid(255, 0);
+    source.id = 'bands';
+    source.hidden = true;
+    document.body.append(source);
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<dot-screen id="el" for="bands" fit="fill" cell="10" pixel-ratio="1" preserve
+         renderer="${renderer}" style="width:200px;height:100px;aspect-ratio:auto"></dot-screen>`,
+    );
+    const el = document.getElementById('el');
+    const read = () => {
+      el.screen.render();
+      return [red(el.screen, 5, 5), red(el.screen, 195, 5)];
+    };
+    const out = { isClass: el instanceof DotScreenElement, kind: el.screen.renderer };
+    out.grid = el.screen.grid;
+    out.plain = read();
+    el.setAttribute('invert', '');
+    out.inverted = read();
+    el.removeAttribute('invert');
+    el.setAttribute('cell', '20');
+    out.coarse = el.screen.grid.cols;
+    el.removeAttribute('cell');
+    out.cellBack = el.screen.options.cell;
+
+    // src: load a picture by URL, here white on the right instead of the left
+    const blob = await new Promise((done) => solid(0, 255).toBlob(done));
+    const loaded = new Promise((done) => el.addEventListener('load', done, { once: true }));
+    el.removeAttribute('for');
+    el.setAttribute('src', URL.createObjectURL(blob));
+    await loaded;
+    out.fromSrc = read();
+
+    // a source set from script wins over the attributes
+    el.source = solid(255);
+    await new Promise((done) => setTimeout(done, 20));
+    out.fromScript = read();
+
+    const failed = new Promise((done) => el.addEventListener('error', (e) => done(e.message), { once: true }));
+    el.source = null;
+    el.removeAttribute('src');
+    el.setAttribute('for', 'missing');
+    out.error = await failed;
+
+    el.remove();
+    out.afterRemove = el.screen;
+    document.body.append(el);
+    out.back = Boolean(el.screen);
+    return out;
+  }, kind);
+  assert.equal(out.isClass, true);
+  assert.equal(out.kind, kind);
+  assert.deepEqual(out.grid, { cols: 20, rows: 10, dots: 200 });
+  assert.deepEqual(out.plain, [255, 0]);
+  assert.deepEqual(out.inverted, [0, 255]);
+  assert.equal(out.coarse, 10);
+  assert.equal(out.cellBack, 6);
+  assert.deepEqual(out.fromSrc, [0, 255]);
+  assert.deepEqual(out.fromScript, [255, 255]);
+  assert.match(out.error, /no element with id "missing"/);
+  assert.equal(out.afterRemove, null);
+  assert.equal(out.back, true);
+});
+}
+kind = '';
+
+await test('element demo page shows four screens', async (page) => {
+  await page.goto(`${base}/demo/element.html`);
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('dot-screen')].filter((el) => el.screen?.running).length === 4,
+  );
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: '/tmp/dot-screen-element.png' });
+});
+
+await test('speed at 1280 x 720', async (page) => {
+  await page.goto(`${base}/demo/`);
+  await page.waitForFunction(() => window.screenApi?.running);
+  const out = await page.evaluate(async () => {
+    const s = window.screenApi;
+    const lines = [];
+    let worst = 0;
+    for (const cell of [6, 3, 2]) {
+      s.set({ cell });
+      // Script time for one frame, then display frames over a second.
+      const began = performance.now();
+      for (let i = 0; i < 20; i++) s.render(i * 40);
+      const script = (performance.now() - began) / 20;
+      let frames = 0;
+      const until = performance.now() + 1000;
+      while (performance.now() < until) {
+        await new Promise(requestAnimationFrame);
+        frames++;
+      }
+      if (cell >= 3) worst = Math.max(worst, script);
+      lines.push(`${s.grid.dots} dots ${script.toFixed(1)} ms, ${frames} fps`);
+    }
+    return { lines, worst };
+  });
+  assert.ok(out.worst < 16, `script time ${out.worst.toFixed(1)} ms a frame`);
+  return out.lines.join('; ');
+});
+
+await browser.close();
+server.close();
+console.log(results.join('\n'));
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);

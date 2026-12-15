@@ -1,0 +1,155 @@
+/**
+ * <dot-screen>: the dot screen as an HTML element.
+ *
+ *   <script type="module" src="./src/dot-screen-element.js"></script>
+ *   <dot-screen src="clip.mp4" mode="size" cell="5"></dot-screen>
+ *
+ * Give it a picture with one of:
+ *   src="url"        an image, GIF or video to load
+ *   for="id"         an <img>, <video> or <canvas> already in the page
+ *   webcam           the camera
+ *   element.source   anything dotScreen() accepts, set from script
+ */
+import { defaults, dotScreen, loadSource, webcamSource } from './dot-screen.js';
+
+// attribute -> [option, kind]
+const ATTRIBUTES = {
+  mode: ['mode', 'text'],
+  layout: ['layout', 'text'],
+  fit: ['fit', 'text'],
+  color: ['color', 'text'],
+  background: ['background', 'colour'],
+  cell: ['cell', 'number'],
+  'dot-size': ['dotSize', 'number'],
+  brightness: ['brightness', 'number'],
+  contrast: ['contrast', 'number'],
+  gamma: ['gamma', 'number'],
+  threshold: ['threshold', 'number'],
+  fps: ['fps', 'number'],
+  'pixel-ratio': ['pixelRatio', 'number'],
+  invert: ['invert', 'flag'],
+};
+const SOURCE_ATTRIBUTES = ['src', 'for', 'webcam'];
+
+const Base = globalThis.HTMLElement ?? class {};
+
+export class DotScreenElement extends Base {
+  static observedAttributes = [...Object.keys(ATTRIBUTES), ...SOURCE_ATTRIBUTES];
+
+  #screen = null;
+  #canvas = null;
+  #given = null; // a source set from script; it wins over the attributes
+  #owned = null; // a source this element loaded, and so must close
+  #request = 0;
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<style>:host{display:block;aspect-ratio:16/9;overflow:hidden}' +
+      ':host([hidden]){display:none}' +
+      'canvas{display:block;width:100%;height:100%}</style>';
+  }
+
+  connectedCallback() {
+    this.#canvas = document.createElement('canvas');
+    this.shadowRoot.append(this.#canvas);
+    this.#screen = dotScreen(this.#canvas, {
+      ...this.#options(),
+      renderer: this.getAttribute('renderer') || 'auto',
+      preserve: this.hasAttribute('preserve'),
+    });
+    this.#loadSource();
+  }
+
+  disconnectedCallback() {
+    this.#request++;
+    this.#screen?.destroy();
+    this.#screen = null;
+    this.#canvas?.remove();
+    this.#canvas = null;
+    this.#release();
+  }
+
+  attributeChangedCallback(name, before, after) {
+    if (!this.#screen || before === after) return;
+    if (SOURCE_ATTRIBUTES.includes(name)) this.#loadSource();
+    else this.#screen.set(this.#options());
+  }
+
+  /** The dotScreen() object behind the element, while it is in the page. */
+  get screen() {
+    return this.#screen;
+  }
+
+  /** A source set from script: an element, a canvas, or { frame(now) }. */
+  get source() {
+    return this.#given ?? this.#screen?.options.source ?? null;
+  }
+
+  set source(value) {
+    this.#given = value ?? null;
+    if (this.#screen) this.#loadSource();
+  }
+
+  #options() {
+    const options = {};
+    for (const [attribute, [option, kind]] of Object.entries(ATTRIBUTES)) {
+      const text = this.getAttribute(attribute);
+      if (kind === 'flag') {
+        options[option] = text !== null && text !== 'false';
+      } else if (text === null) {
+        options[option] = defaults[option]; // a removed attribute goes back
+      } else if (kind === 'number') {
+        if (text.trim() !== '' && Number.isFinite(Number(text))) options[option] = Number(text);
+      } else if (kind === 'colour') {
+        options[option] = text === 'none' || text === 'transparent' ? null : text;
+      } else if (text !== '') {
+        options[option] = text;
+      }
+    }
+    return options;
+  }
+
+  #release() {
+    this.#owned?.close?.();
+    this.#owned = null;
+  }
+
+  async #loadSource() {
+    const request = ++this.#request;
+    const screen = this.#screen;
+    try {
+      let source = null;
+      let owned = false;
+      if (this.#given) {
+        source = this.#given;
+      } else if (this.hasAttribute('for')) {
+        source = this.getRootNode().getElementById?.(this.getAttribute('for')) ?? null;
+        if (!source) throw new Error(`dot-screen: no element with id "${this.getAttribute('for')}"`);
+      } else if (this.getAttribute('src')) {
+        source = await loadSource(new URL(this.getAttribute('src'), document.baseURI).href);
+        owned = true;
+      } else if (this.hasAttribute('webcam')) {
+        source = await webcamSource();
+        owned = true;
+      }
+      if (request !== this.#request || screen !== this.#screen) {
+        if (owned) source?.close?.(); // replaced while it was loading
+        return;
+      }
+      this.#release();
+      if (owned) this.#owned = source;
+      screen.setSource(source);
+      if (source) this.dispatchEvent(new Event('load'));
+    } catch (error) {
+      if (request !== this.#request) return;
+      this.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
+    }
+  }
+}
+
+if (globalThis.customElements && !customElements.get('dot-screen')) {
+  customElements.define('dot-screen', DotScreenElement);
+}
+
+export default DotScreenElement;
