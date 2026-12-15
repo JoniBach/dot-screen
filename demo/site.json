@@ -6,7 +6,9 @@
     "pitch": 3,
     "pitchNarrow": 2,
     "colorMode": "picture",
-    "minSize": 0.12
+    "minSize": 0.12,
+    "cursor": true,
+    "scrollbar": true
   },
   "start": "home",
   "nav": [

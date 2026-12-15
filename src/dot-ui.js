@@ -50,7 +50,9 @@ const number = (value, fallback) => {
  * Attributes: theme (led, paper, amber, terminal), pitch, pitch-narrow (the
  * pitch on windows under 600 pixels wide), color, paper, mode, color-mode,
  * dot-size, min-size, invert, grid, transition (milliseconds a dot takes to
- * change, which smears movement and softens scrolling).
+ * change, which smears movement and softens scrolling), cursor and scrollbar
+ * (draw the mouse pointer, and the window's scroll bar, in dots in place of
+ * the browser's own; "auto" or no attribute leaves the browser's).
  *
  * grid="page" (the default) fixes the dots to the document, so they scroll
  * with it like print on paper. grid="window" fixes them to the window, as the
@@ -71,9 +73,32 @@ export class DotPage extends HTMLElementBase {
     'invert',
     'grid',
     'transition',
+    'cursor',
+    'scrollbar',
   ];
 
   #parts = new Set();
+  #pointer = null; // where the mouse is, while the page draws its own pointer
+  #press = null; // the last press: { x, y, at }
+  #sheet = null; // hides the browser's pointer inside the components
+  #bar = null; // the unseen strip that takes presses for the scroll bar
+  #grab = null; // while the scroll bar is dragged: from the thumb's top to the pointer
+  #barLit = false;
+  #onPointer = (event) => {
+    const inside =
+      this.#cursorOn &&
+      event.type !== 'pointerleave' &&
+      event.pointerType !== 'touch' &&
+      event.composedPath().includes(this);
+    if (!inside) {
+      if (this.#pointer) this.invalidate();
+      this.#pointer = null;
+      return;
+    }
+    this.#pointer = { x: event.clientX, y: event.clientY, kind: pointerKind(event.composedPath(), this) };
+    if (event.type === 'pointerdown') this.#press = { x: event.clientX, y: event.clientY, at: performance.now() };
+    this.invalidate();
+  };
   #scrolledAt = -Infinity;
   #ordered = null;
   #canvas = null;
@@ -90,6 +115,8 @@ export class DotPage extends HTMLElementBase {
     // Crossing the narrow width changes the pitch, and so every layout.
     if (this.pitch !== this.#pitchDrawn) this.attributeChangedCallback();
     this.#scrolledAt = performance.now();
+    // The page has moved under a pointer that has not: see what it is on now.
+    if (this.#pointer) this.#pointer.kind = pointerKind(pathAt(this.#pointer.x, this.#pointer.y), this);
     this.invalidate();
   };
 
@@ -102,7 +129,9 @@ export class DotPage extends HTMLElementBase {
       ':host([hidden]){display:none}' +
       '.content{max-width:var(--dot-width,960px);margin:0 auto}[hidden]{display:none!important}' +
       'canvas{position:fixed;left:0;top:0;pointer-events:none;z-index:var(--dot-layer,1)}' +
-      '</style><div class="content" part="content"><slot></slot></div>';
+      '.bar{position:fixed;right:0;top:0;bottom:0;width:calc(var(--dot)*6);z-index:var(--dot-layer,1)}' +
+      '</style><div class="content" part="content"><slot></slot></div>' +
+      '<div class="bar" aria-hidden="true" hidden></div>';
   }
 
   connectedCallback() {
@@ -128,6 +157,11 @@ export class DotPage extends HTMLElementBase {
     });
     addEventListener('scroll', this.#onChange, { passive: true });
     addEventListener('resize', this.#onChange);
+    for (const type of ['pointermove', 'pointerdown']) addEventListener(type, this.#onPointer, { passive: true });
+    document.documentElement.addEventListener('pointerleave', this.#onPointer);
+    this.#bar = this.shadowRoot.querySelector('.bar');
+    if (!this.#bar.dataset.ready) this.#wireBar();
+    this.#applyChrome();
     for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
       this.addEventListener(type, (event) => this.#tipFor(event));
     }
@@ -137,6 +171,9 @@ export class DotPage extends HTMLElementBase {
   disconnectedCallback() {
     removeEventListener('scroll', this.#onChange);
     removeEventListener('resize', this.#onChange);
+    for (const type of ['pointermove', 'pointerdown']) removeEventListener(type, this.#onPointer);
+    document.documentElement.removeEventListener('pointerleave', this.#onPointer);
+    this.#pointer = null;
     cancelAnimationFrame(this.#frameRequest);
     this.#frameRequest = 0;
     this.#screen?.destroy();
@@ -149,6 +186,7 @@ export class DotPage extends HTMLElementBase {
     if (!this.#screen) return;
     this.#colour = null;
     this.#applyTheme();
+    this.#applyChrome();
     this.#screen.set(this.#screenOptions());
     for (const part of this.#parts) part.layout();
     this.invalidate();
@@ -185,6 +223,7 @@ export class DotPage extends HTMLElementBase {
   /** Components call this when they join the page. */
   register(part) {
     this.#parts.add(part);
+    this.#adopt(part);
     this.#ordered = null;
     this.invalidate();
   }
@@ -199,6 +238,134 @@ export class DotPage extends HTMLElementBase {
   reorder() {
     this.#ordered = null;
     this.invalidate();
+  }
+
+  get #cursorOn() {
+    return this.hasAttribute('cursor') && this.getAttribute('cursor') !== 'auto';
+  }
+
+  get #scrollbarOn() {
+    return this.hasAttribute('scrollbar') && this.getAttribute('scrollbar') !== 'auto';
+  }
+
+  /** Hide the browser's own pointer and scroll bar where the page draws them. */
+  #applyChrome() {
+    hideNative();
+    if (!this.#sheet && typeof CSSStyleSheet === 'function') this.#sheet = new CSSStyleSheet();
+    this.#sheet?.replaceSync(this.#cursorOn ? '@media (any-pointer:fine){:host,*{cursor:none!important}}' : '');
+    this.#adopt(this);
+    for (const part of this.#parts) this.#adopt(part);
+    if (!this.#cursorOn) this.#pointer = null;
+  }
+
+  /** Give the pointer rule to a part's shadow root, and to any it is inside. */
+  #adopt(part) {
+    if (!this.#sheet) return;
+    for (const node of hosts(part)) {
+      for (const root of [node.shadowRoot, node.getRootNode()]) {
+        if (root instanceof ShadowRoot && !root.adoptedStyleSheets.includes(this.#sheet)) {
+          root.adoptedStyleSheets = [...root.adoptedStyleSheets, this.#sheet];
+        }
+      }
+    }
+  }
+
+  /** Where the scroll bar is in the window, in CSS pixels; null if nothing scrolls. */
+  #barAt() {
+    if (!this.#scrollbarOn) return null;
+    const pitch = this.pitch;
+    const view = innerHeight;
+    const total = document.documentElement.scrollHeight;
+    const most = total - view;
+    if (most < 1) return null;
+    const top = pitch * 2;
+    const length = view - pitch * 4;
+    const thumb = Math.min(length, Math.max(pitch * 8, (length * view) / total));
+    const at = top + (length - thumb) * Math.min(1, Math.max(0, scrollY / most));
+    return { top, length, thumb, most, at };
+  }
+
+  /** The scroll bar is dragged with a mouse or a pen; a finger scrolls the page. */
+  #wireBar() {
+    const bar = this.#bar;
+    bar.dataset.ready = 'true';
+    const dragTo = (y) => {
+      const at = this.#barAt();
+      if (!at) return;
+      const room = at.length - at.thumb;
+      scrollTo({ top: room > 0 ? ((y - this.#grab - at.top) / room) * at.most : 0, behavior: 'instant' });
+    };
+    bar.addEventListener('pointerdown', (event) => {
+      const at = this.#barAt();
+      if (!at || event.pointerType === 'touch' || event.button !== 0) return;
+      event.preventDefault();
+      // Press the thumb to drag it from there; press the track to bring it.
+      const onThumb = event.clientY >= at.at && event.clientY <= at.at + at.thumb;
+      this.#grab = onThumb ? event.clientY - at.at : at.thumb / 2;
+      bar.setPointerCapture(event.pointerId);
+      dragTo(event.clientY);
+      this.invalidate();
+    });
+    bar.addEventListener('pointermove', (event) => {
+      if (this.#grab !== null) dragTo(event.clientY);
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+      bar.addEventListener(type, () => {
+        this.#grab = null;
+        this.invalidate();
+      });
+    }
+    for (const type of ['pointerenter', 'pointerleave']) {
+      bar.addEventListener(type, (event) => {
+        this.#barLit = type === 'pointerenter' && event.pointerType !== 'touch';
+        this.invalidate();
+      });
+    }
+  }
+
+  /** Draw the scroll bar and the pointer over everything else. */
+  #drawChrome(over, { now, pitch, left, top, viewWidth, rows }) {
+    let moving = false;
+    const bar = this.#barAt();
+    if (this.#bar.hidden !== !bar) this.#bar.hidden = !bar;
+    if (bar) {
+      // The last whole column in the window is left empty; the thumb is the
+      // three before it, and the track runs down their middle.
+      const edge = Math.floor((viewWidth - left) / pitch) - 1;
+      const row = (y) => Math.round((y - top) / pitch);
+      const lit = this.#barLit || this.#grab !== null;
+      over.fillStyle = CLEAR;
+      over.fillRect(edge - 4, 0, 6, rows);
+      over.fillStyle = lit ? '#999' : '#555';
+      over.fillRect(edge - 2, row(bar.top), 1, row(bar.top + bar.length) - row(bar.top));
+      const from = row(bar.at);
+      const length = Math.max(3, row(bar.at + bar.thumb) - from);
+      over.fillStyle = INK;
+      over.fillRect(edge - 3, from + 1, 3, length - 2);
+      over.fillRect(edge - 2, from, 1, length);
+    }
+    const pointer = this.#pointer;
+    if (pointer) {
+      const cell = (x, y) => [Math.floor((x - left) / pitch), Math.floor((y - top) / pitch)];
+      const age = this.#press ? now - this.#press.at : Infinity;
+      if (age < RIPPLE_TIME) {
+        // A press sends out a ring of dots.
+        const [col, row] = cell(this.#press.x, this.#press.y);
+        const radius = 2 + (Math.max(0, age) / RIPPLE_TIME) * 6;
+        over.fillStyle = INK;
+        for (let y = -8; y <= 8; y++) {
+          for (let x = -8; x <= 8; x++) {
+            if (Math.abs(Math.hypot(x, y) - radius) < 0.5) over.fillRect(col + x, row + y, 1, 1);
+          }
+        }
+        moving = true;
+      }
+      const stamp = pointerStamp(pointer.kind);
+      const [col, row] = cell(pointer.x, pointer.y);
+      over.drawImage(stamp.gap, col - stamp.at[0] - 1, row - stamp.at[1] - 1);
+      over.drawImage(stamp.ink, col - stamp.at[0], row - stamp.at[1]);
+    }
+    return moving;
   }
 
   /** Show a short message at the foot of the window. */
@@ -372,9 +539,122 @@ export class DotPage extends HTMLElementBase {
       }
       if (part.animated) moving = true;
     }
+    // Where the canvas's corner is in the window: it slides with the page
+    // by part of a cell unless the dots are fixed to the window.
+    const fixed = this.getAttribute('grid') === 'window';
+    const chrome = {
+      now,
+      pitch,
+      left: fixed ? 0 : firstCol * pitch - scrollX,
+      top: fixed ? 0 : firstRow * pitch - scrollY,
+      viewWidth,
+      rows,
+    };
+    if (this.#drawChrome(over, chrome)) moving = true;
     screen.render(now);
     if (moving || settling) this.invalidate();
   }
+}
+
+// ---- the pointer and the scroll bar ------------------------------------------
+
+const RIPPLE_TIME = 280; // milliseconds a press's ring takes to spread
+
+// The pointer's shapes, one character per dot, and the dot that does the pointing.
+const POINTERS = {
+  arrow: {
+    at: [0, 0],
+    rows: ['#......', '##.....', '###....', '####...', '#####..', '######.', '#######', '####...', '#..##..', '...##..'],
+  },
+  hand: {
+    at: [3, 0],
+    rows: [
+      '...#.....',
+      '..###....',
+      '..###....',
+      '..###....',
+      '..######.',
+      '#.#######',
+      '#########',
+      '#########',
+      '.#######.',
+      '..#####..',
+    ],
+  },
+  text: {
+    at: [2, 5],
+    rows: ['##.##', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..', '##.##'],
+  },
+};
+const stamps = new Map();
+
+/** A pointer shape as two small pictures: its dots, and the gap kept round them. */
+function pointerStamp(kind) {
+  if (stamps.has(kind)) return stamps.get(kind);
+  const { at, rows } = POINTERS[kind] ?? POINTERS.arrow;
+  const ink = makeCanvas(rows[0].length, rows.length);
+  const gap = makeCanvas(rows[0].length + 2, rows.length + 2);
+  const inkContext = ink.getContext('2d');
+  const gapContext = gap.getContext('2d');
+  inkContext.fillStyle = INK;
+  gapContext.fillStyle = CLEAR;
+  rows.forEach((line, y) => {
+    for (let x = 0; x < line.length; x++) {
+      if (line[x] !== '#') continue;
+      inkContext.fillRect(x, y, 1, 1);
+      gapContext.fillRect(x, y, 3, 3);
+    }
+  });
+  const stamp = { at, ink, gap };
+  stamps.set(kind, stamp);
+  return stamp;
+}
+
+const TYPED_IN =
+  'textarea,[contenteditable]:not([contenteditable="false"]),input:not([type]),' +
+  ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].map((type) => `input[type=${type}]`).join(',');
+const PRESSED =
+  'a[href],button,select,summary,label,input,.bar,[role=button],[role=link],[role=tab],[role=option],[role=menuitem]';
+
+/** The shape the pointer takes over what it is on: arrow, hand or text. */
+function pointerKind(path, page) {
+  for (const node of path) {
+    if (node === page) break;
+    if (!node.matches) continue;
+    if (node.matches(':disabled')) return 'arrow';
+    if (node.matches(TYPED_IN)) return 'text';
+    if (node.matches(PRESSED)) return 'hand';
+  }
+  return 'arrow';
+}
+
+/** What is at a place in the window, innermost first, through shadow roots. */
+function pathAt(x, y) {
+  let found = document.elementFromPoint(x, y);
+  while (found?.shadowRoot) {
+    const inner = found.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === found) break;
+    found = inner;
+  }
+  const path = [];
+  for (let node = found; node; node = node.assignedSlot ?? node.parentNode ?? node.host) path.push(node);
+  return path;
+}
+
+let nativeHidden = false;
+
+/** One rule set for the document: no browser pointer or scroll bar where a page draws its own. */
+function hideNative() {
+  if (nativeHidden || typeof document === 'undefined') return;
+  nativeHidden = true;
+  const scrolls = 'html:has(dot-page[scrollbar]:not([scrollbar="auto"]))';
+  const points = 'dot-page[cursor]:not([cursor="auto"])';
+  const style = document.createElement('style');
+  style.dataset.dotUi = '';
+  style.textContent =
+    `@media (any-pointer:fine){${points},${points} *{cursor:none!important}}` +
+    `${scrolls}{scrollbar-width:none}${scrolls}::-webkit-scrollbar{display:none}`;
+  document.head.append(style);
 }
 
 // ---- the base of every component -------------------------------------------

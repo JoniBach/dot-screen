@@ -26,8 +26,8 @@ export interface DotArea {
 }
 
 /**
- * <dot-page>. Attributes: theme, pitch, pitch-narrow, grid, transition, color, paper, mode,
- * color-mode, dot-size, min-size, invert.
+ * <dot-page>. Attributes: theme, pitch, pitch-narrow, grid, transition, cursor, scrollbar,
+ * color, paper, mode, color-mode, dot-size, min-size, invert.
  */
 export class DotPage extends HTMLElement {
   readonly pitch: number;

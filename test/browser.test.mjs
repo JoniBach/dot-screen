@@ -2170,6 +2170,100 @@ await test('example site: built from one JSON file', async (page) => {
   assert.equal(out.count, 'Count: 1');
 });
 
+await test('page draws its own pointer and scroll bar', async (page) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(`${base}/test/blank.html`);
+  await page.evaluate(async () => {
+    await import('/src/dot-ui.js');
+    document.body.style.margin = '0';
+    document.body.innerHTML =
+      '<dot-page pitch="4"><dot-button id="b">Press</dot-button><dot-input id="i" label="Name"></dot-input>' +
+      '<div style="height:3000px"></div></dot-page>';
+    await new Promise((done) => setTimeout(done, 300));
+    window.root = document.querySelector('dot-page');
+    window.dots = () => {
+      const doc = new DOMParser().parseFromString(window.root.screen.toSVG(), 'image/svg+xml');
+      return [...doc.querySelectorAll('circle')].map((c) => ['cx', 'cy', 'r'].map((n) => Number(c.getAttribute(n))));
+    };
+    // The dots within a box round a place in the window.
+    window.near = (x, y, reach = 48) =>
+      window.dots().filter((d) => Math.abs(d[0] - x) < reach && Math.abs(d[1] - y) < reach).length;
+    window.frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+  });
+  const control = () =>
+    page.evaluate(() => getComputedStyle(document.querySelector('#b').shadowRoot.querySelector('button')).cursor);
+
+  // without the attributes the browser's own are left alone
+  await page.mouse.move(400, 300);
+  await page.evaluate(() => window.frames());
+  const plain = await page.evaluate(() => ({ near: window.near(400, 300), bar: innerWidth - document.documentElement.clientWidth }));
+  assert.equal(plain.near, 0, 'no pointer is drawn');
+  assert.notEqual(await control(), 'none');
+
+  // cursor: an arrow in dots where the mouse is
+  await page.evaluate(() => window.root.setAttribute('cursor', ''));
+  await page.mouse.move(401, 301);
+  await page.evaluate(() => window.frames());
+  assert.equal(await page.evaluate(() => window.near(400, 300)), 37, 'the arrow has 37 dots');
+  assert.equal(await control(), 'none', "the browser's pointer is hidden inside components");
+  // a press sends out a ring, which is gone again soon after
+  await page.mouse.move(500, 400);
+  await page.mouse.down();
+  const ringed = await page.evaluate(async () => {
+    await window.frames(1);
+    return window.near(500, 400);
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(450);
+  const after = await page.evaluate(() => window.near(500, 400));
+  assert.ok(ringed > after, `a ring spreads from a press: ${ringed} dots, then ${after}`);
+  assert.equal(after, 37);
+  // the pointer leaves with the mouse, and with the attribute
+  await page.evaluate(() => window.root.setAttribute('cursor', 'auto'));
+  await page.evaluate(() => window.frames());
+  assert.equal(await page.evaluate(() => window.near(500, 400)), 0);
+  assert.notEqual(await control(), 'none');
+
+  // scrollbar: the browser's goes, and a thumb in dots follows the page
+  const bar = await page.evaluate(async () => {
+    window.root.setAttribute('scrollbar', '');
+    await window.frames();
+    const thumb = () => {
+      const full = window.dots().filter((d) => d[0] > innerWidth - 24 && d[2] > 1.5);
+      return { top: Math.min(...full.map((d) => d[1])), bottom: Math.max(...full.map((d) => d[1])), dots: full.length };
+    };
+    const out = { native: innerWidth - document.documentElement.clientWidth, start: thumb() };
+    out.track = window.dots().filter((d) => d[0] > innerWidth - 24 && d[2] <= 1.5).length;
+    scrollTo(0, document.documentElement.scrollHeight);
+    await window.frames();
+    out.end = thumb();
+    scrollTo(0, 0);
+    await window.frames();
+    return out;
+  });
+  assert.equal(bar.native, 0, "the browser's scroll bar takes no room");
+  assert.ok(bar.start.dots > 20 && bar.track > 50, `thumb ${bar.start.dots} dots, track ${bar.track}`);
+  assert.ok(bar.start.top < 16 && bar.end.bottom > 584, `the thumb runs from top to bottom: ${bar.start.top} to ${bar.end.bottom}`);
+  // dragging the thumb scrolls the page; pressing the track brings it
+  await page.mouse.move(790, 30);
+  await page.mouse.down();
+  await page.mouse.move(790, 230, { steps: 4 });
+  await page.mouse.up();
+  const dragged = await page.evaluate(() => scrollY);
+  assert.ok(dragged > 800 && dragged < 1400, `dragged to ${dragged}`);
+  await page.mouse.click(790, 560);
+  const jumped = await page.evaluate(() => scrollY);
+  assert.ok(jumped > dragged + 500, `pressed the track: ${jumped}`);
+  const off = await page.evaluate(async () => {
+    window.root.removeAttribute('scrollbar');
+    await window.frames();
+    return window.dots().filter((d) => d[0] > innerWidth - 24).length;
+  });
+  assert.equal(off, 0, 'the scroll bar goes with the attribute');
+});
+
 await test('element demo page shows nine screens', async (page) => {
   await page.goto(`${base}/demo/element.html`);
   await page.waitForFunction(

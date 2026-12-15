@@ -85,6 +85,24 @@
           "type": "number",
           "minimum": 0,
           "description": "Milliseconds a dot takes to reach a new size, which smears movement and softens scrolling. Default 0."
+        },
+        "cursor": {
+          "enum": [
+            true,
+            false,
+            "dots",
+            "auto"
+          ],
+          "description": "Draw the mouse pointer in dots, in place of the browser's. Default false."
+        },
+        "scrollbar": {
+          "enum": [
+            true,
+            false,
+            "dots",
+            "auto"
+          ],
+          "description": "Draw the page's scroll bar in dots, in place of the browser's. Default false."
         }
       }
     },

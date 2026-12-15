@@ -416,7 +416,7 @@ with it.
 
 | Element | Attributes | Is |
 |---|---|---|
-| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `grid`, `transition`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
+| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `grid`, `transition`, `cursor`, `scrollbar`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
 | `<dot-heading>` | `level`, and those of `<dot-text>` | a heading; levels 1 to 3 are set larger |
 | `<dot-text>` | `scale`, `align`, `speed`, `cursor`, `backdrop`, `margin` | a block of text; a blank line starts a paragraph |
 | `<dot-image>` | `src`, `alt`, `ratio`, `fit` | a picture, or a video if `src` is one |
@@ -529,6 +529,27 @@ shrinking as the content passes, and settles onto whole dots when the
 scrolling stops. In JSON it is `"theme": { "grid": "window" }`. Add
 `transition="150"` and the dots take that long to change, which turns the
 scroll into a soft blur of growing and shrinking dots.
+
+The page can also draw the mouse pointer and the scroll bar in its own dots:
+
+```html
+<dot-page cursor scrollbar>
+```
+
+`cursor` hides the browser's pointer over the page and draws one in dots: an
+arrow, a hand over links, buttons and fields that are pressed, and a bar over
+fields that are typed in. A press sends out a ring of dots. It follows a mouse
+or a pen; a finger has no pointer, so on a phone nothing changes.
+
+`scrollbar` hides the browser's scroll bar for the window and draws a track
+and thumb in dots down the right edge. With a mouse or a pen, drag the thumb,
+or press the track to bring the thumb there; on a touch screen it shows where
+you are and the page scrolls as usual. The wheel, the keyboard and touch are
+left to the browser. It is the window's scroll bar only: a dialog or other
+box that scrolls inside the page keeps the browser's.
+
+In JSON they are `"theme": { "cursor": true, "scrollbar": true }`. Set either
+to `"auto"`, or leave it out, for the browser's own.
 
 The elements are live: change an attribute or the text inside one and the page
 redraws. To make a component of your own, extend `DotPart` and give it

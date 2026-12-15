@@ -12,6 +12,10 @@ export interface SiteTheme {
   grid?: 'page' | 'window';
   /** Milliseconds a dot takes to change. Default 0. */
   transition?: number;
+  /** Draw the mouse pointer in dots, in place of the browser's. */
+  cursor?: boolean | 'dots' | 'auto';
+  /** Draw the page's scroll bar in dots, in place of the browser's. */
+  scrollbar?: boolean | 'dots' | 'auto';
   color?: string;
   paper?: string;
   invert?: boolean;
