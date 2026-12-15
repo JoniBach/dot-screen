@@ -27,7 +27,8 @@
         return clock;
       });
 
-      const json = await (await fetch('./site.json')).json();
+      // Always ask the server for the newest JSON, so that edits show at once.
+      const json = await (await fetch('./site.json', { cache: 'no-cache' })).json();
       const site = dotSite(document.body, json);
       window.site = site; // handy in the console
 
