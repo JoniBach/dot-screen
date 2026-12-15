@@ -370,6 +370,18 @@
           "$ref": "#/$defs/menu"
         },
         {
+          "$ref": "#/$defs/video"
+        },
+        {
+          "$ref": "#/$defs/visualiser"
+        },
+        {
+          "$ref": "#/$defs/split"
+        },
+        {
+          "$ref": "#/$defs/file"
+        },
+        {
           "$ref": "#/$defs/custom"
         }
       ]
@@ -422,6 +434,13 @@
         "tip": {
           "type": "string",
           "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "weight": {
+          "enum": [
+            "normal",
+            "bold"
+          ],
+          "description": "Headings are bold unless told otherwise."
         }
       },
       "required": [
@@ -484,6 +503,13 @@
         "tip": {
           "type": "string",
           "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "weight": {
+          "enum": [
+            "normal",
+            "bold"
+          ],
+          "description": "Headings are bold unless told otherwise."
         }
       },
       "required": [
@@ -528,6 +554,25 @@
         "tip": {
           "type": "string",
           "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "mode": {
+          "enum": [
+            "dither",
+            "threshold"
+          ],
+          "description": "Shading for this picture alone."
+        },
+        "colorMode": {
+          "enum": [
+            "mono",
+            "picture"
+          ],
+          "description": "Colour for this picture, whatever the page's setting."
+        },
+        "threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "required": [
@@ -633,6 +678,10 @@
         "toast": {
           "type": "string",
           "description": "A short message to show at the foot of the window."
+        },
+        "validate": {
+          "type": "boolean",
+          "description": "Check the page's fields first, and do nothing if one is not valid."
         }
       },
       "required": [
@@ -829,7 +878,11 @@
               "breadcrumb",
               "pagination",
               "carousel",
-              "menu"
+              "menu",
+              "video",
+              "visualiser",
+              "split",
+              "file"
             ]
           }
         }
@@ -877,6 +930,20 @@
         "tip": {
           "type": "string",
           "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "mode": {
+          "enum": [
+            "dither",
+            "threshold"
+          ],
+          "description": "Shading for this picture alone."
+        },
+        "colorMode": {
+          "enum": [
+            "mono",
+            "picture"
+          ],
+          "description": "Colour for this picture, whatever the page's setting."
         }
       },
       "required": [
@@ -1031,7 +1098,12 @@
             "number",
             "search",
             "tel",
-            "url"
+            "url",
+            "date",
+            "time",
+            "month",
+            "week",
+            "datetime-local"
           ]
         },
         "required": {
@@ -1043,6 +1115,32 @@
         "tip": {
           "type": "string",
           "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "pattern": {
+          "type": "string",
+          "description": "A regular expression the value must match."
+        },
+        "min": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "max": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "minlength": {
+          "type": "integer"
+        },
+        "maxlength": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "string",
+          "description": "A message to show under the field."
         }
       },
       "required": [
@@ -1382,6 +1480,9 @@
         "tip": {
           "type": "string",
           "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "required": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1556,6 +1657,12 @@
         "tip": {
           "type": "string",
           "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "minlength": {
+          "type": "integer"
+        },
+        "maxlength": {
+          "type": "integer"
         }
       },
       "required": [
@@ -1705,6 +1812,20 @@
           "items": {
             "$ref": "#/$defs/block"
           }
+        },
+        "mode": {
+          "enum": [
+            "dither",
+            "threshold"
+          ],
+          "description": "Shading for this picture alone."
+        },
+        "colorMode": {
+          "enum": [
+            "mono",
+            "picture"
+          ],
+          "description": "Colour for this picture, whatever the page's setting."
         }
       },
       "required": [
@@ -2296,6 +2417,195 @@
         "type",
         "label",
         "items"
+      ],
+      "additionalProperties": false
+    },
+    "video": {
+      "type": "object",
+      "description": "A video with play, position, time and sound controls.",
+      "properties": {
+        "type": {
+          "const": "video"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "src": {
+          "type": "string"
+        },
+        "alt": {
+          "type": "string"
+        },
+        "ratio": {
+          "type": "string"
+        },
+        "fit": {
+          "enum": [
+            "cover",
+            "contain"
+          ]
+        },
+        "autoplay": {
+          "type": "boolean"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "mode": {
+          "enum": [
+            "dither",
+            "threshold"
+          ],
+          "description": "Shading for this picture alone."
+        },
+        "colorMode": {
+          "enum": [
+            "mono",
+            "picture"
+          ],
+          "description": "Colour for this picture, whatever the page's setting."
+        }
+      },
+      "required": [
+        "type",
+        "src"
+      ],
+      "additionalProperties": false
+    },
+    "visualiser": {
+      "type": "object",
+      "description": "Sound as bars that rise and fall with it.",
+      "properties": {
+        "type": {
+          "const": "visualiser"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "src": {
+          "type": "string",
+          "description": "A sound file on the same site."
+        },
+        "bars": {
+          "type": "integer",
+          "minimum": 4
+        }
+      },
+      "required": [
+        "type",
+        "src"
+      ],
+      "additionalProperties": false
+    },
+    "split": {
+      "type": "object",
+      "description": "A narrow side column beside a main one; they stack on a narrow screen.",
+      "properties": {
+        "type": {
+          "const": "split"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "side": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "main": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "sideWidth": {
+          "type": "number",
+          "description": "Dots the side column wants. Default 70."
+        },
+        "mainWidth": {
+          "type": "number"
+        },
+        "gap": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "side",
+        "main"
+      ],
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A field for choosing a file.",
+      "properties": {
+        "type": {
+          "const": "file"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "tip": {
+          "type": "string",
+          "description": "A short tip shown when the block is pointed at or focused."
+        },
+        "name": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "accept": {
+          "type": "string",
+          "description": "The kinds of file, as image/*."
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "name"
       ],
       "additionalProperties": false
     }

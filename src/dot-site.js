@@ -20,8 +20,9 @@
  */
 import './dot-ui.js';
 
+const VERSION = '0.4'; // of dot-screen on npm, for the scripts of a site written out as HTML
 const STYLE_ID = 'dot-site-style';
-const STYLE = 'dot-page [hidden]{display:none!important}';
+const STYLE = 'dot-page [hidden]{display:none!important}dot-page>section{display:block}';
 
 const blocks = new Map();
 const SAFE_LINKS = new Set(['http:', 'https:', 'mailto:', 'tel:']);
@@ -135,19 +136,49 @@ function choices(element, block, path) {
 defineBlock('heading', (block, { path }) => {
   const element = document.createElement('dot-heading');
   inline(element, need(block, 'text', 'string', path), path);
-  return settings(element, block, ['level', 'scale', 'align', 'speed', 'cursor']);
+  return settings(element, block, ['level', 'scale', 'align', 'speed', 'cursor', 'weight']);
 });
 
 defineBlock('text', (block, { path }) => {
   const element = document.createElement('dot-text');
   inline(element, need(block, 'text', 'string', path), path);
-  return settings(element, block, ['scale', 'align', 'speed', 'cursor', 'backdrop', 'margin']);
+  return settings(element, block, ['scale', 'align', 'speed', 'cursor', 'backdrop', 'margin', 'weight']);
 });
 
 defineBlock('image', (block, { path }) => {
   const element = document.createElement('dot-image');
   element.setAttribute('src', safeUrl(need(block, 'src', 'string', path), SAFE_MEDIA, path, 'src'));
-  return settings(element, block, ['alt', 'ratio', 'fit']);
+  return settings(element, block, ['alt', 'ratio', 'fit', 'mode', 'colorMode', 'threshold']);
+});
+
+defineBlock('video', (block, { path }) => {
+  const element = document.createElement('dot-video');
+  element.setAttribute('src', safeUrl(need(block, 'src', 'string', path), SAFE_MEDIA, path, 'src'));
+  return settings(element, block, ['alt', 'ratio', 'fit', 'mode', 'colorMode', 'autoplay', 'loop']);
+});
+
+defineBlock('visualiser', (block, { path }) => {
+  const element = document.createElement('dot-visualiser');
+  element.setAttribute('src', safeUrl(need(block, 'src', 'string', path), SAFE_MEDIA, path, 'src'));
+  return settings(element, block, ['bars']);
+});
+
+defineBlock('split', (block, { build, path }) => {
+  if (!Array.isArray(block.side) || !Array.isArray(block.main)) {
+    throw new SiteError(path, '"side" and "main" must each be a list of blocks');
+  }
+  const element = settings(document.createElement('dot-split'), { gap: block.gap, side: block.sideWidth, main: block.mainWidth }, ['side', 'main', 'gap']);
+  for (const part of ['side', 'main']) {
+    const column = document.createElement('div');
+    column.append(build(block[part], `${path}.${part}`));
+    element.append(column);
+  }
+  return element;
+});
+
+defineBlock('file', (block, { path }) => {
+  need(block, 'name', 'string', path);
+  return settings(document.createElement('dot-file'), block, ['name', 'label', 'accept', 'multiple', 'required', 'disabled']);
 });
 
 defineBlock('button', (block, { path, site }) => {
@@ -169,11 +200,12 @@ defineBlock('button', (block, { path, site }) => {
     element.setAttribute('href', safeUrl(block.href, SAFE_LINKS, path, 'href'));
     if (block.newTab) element.setAttribute('target', '_blank');
   }
-  for (const verb of ['show', 'hide', 'toggle', 'toast']) {
-    if (block[verb] !== undefined) need(block, verb, 'string', path);
+  // What it does is kept in data-* attributes, so that it still works in a
+  // site written out as HTML.
+  for (const verb of ['show', 'hide', 'toggle', 'toast', 'action']) {
+    if (block[verb] !== undefined) element.dataset[verb] = need(block, verb, 'string', path);
   }
-  if (block.action !== undefined) need(block, 'action', 'string', path);
-  element.addEventListener('click', () => site.act(block, element));
+  if (block.validate) element.dataset.validate = '';
   return element;
 });
 
@@ -198,7 +230,7 @@ defineBlock('spacer', (block) => settings(document.createElement('dot-spacer'), 
 defineBlock('backdrop', (block, { path }) => {
   const element = document.createElement('dot-backdrop');
   if (block.src !== undefined) element.setAttribute('src', safeUrl(block.src, SAFE_MEDIA, path, 'src'));
-  return settings(element, block, ['pattern', 'strength', 'fit']);
+  return settings(element, block, ['pattern', 'strength', 'fit', 'mode', 'colorMode']);
 });
 
 defineBlock('quote', (block, { path }) => {
@@ -235,6 +267,12 @@ defineBlock('input', (block, { path }) => {
     'type',
     'required',
     'disabled',
+    'pattern',
+    'min',
+    'max',
+    'minlength',
+    'maxlength',
+    'error',
   ]);
 });
 
@@ -307,7 +345,7 @@ defineBlock('tabs', (block, { build, path }) => {
 defineBlock('select', (block, { path }) => {
   need(block, 'name', 'string', path);
   const element = choices(document.createElement('dot-select'), block, path);
-  return settings(element, block, ['name', 'label', 'value', 'disabled']);
+  return settings(element, block, ['name', 'label', 'value', 'disabled', 'required']);
 });
 
 defineBlock('radio', (block, { path }) => {
@@ -339,6 +377,8 @@ defineBlock('textarea', (block, { path }) => {
     'rows',
     'required',
     'disabled',
+    'minlength',
+    'maxlength',
   ]);
 });
 
@@ -356,7 +396,7 @@ defineBlock('alert', (block, { path }) => {
 defineBlock('card', (block, { build, path }) => {
   const element = document.createElement('dot-card');
   if (block.src !== undefined) element.setAttribute('src', safeUrl(block.src, SAFE_MEDIA, path, 'src'));
-  settings(element, block, ['alt', 'ratio', 'heading']);
+  settings(element, block, ['alt', 'ratio', 'heading', 'mode', 'colorMode']);
   element.append(build(block.blocks ?? [], `${path}.blocks`));
   return element;
 });
@@ -441,10 +481,7 @@ defineBlock('breadcrumb', (block, { path, site }) => {
 defineBlock('pagination', (block, { path, site }) => {
   if (!(Number(block.pages) >= 1)) throw new SiteError(path, '"pages" must be a number, 1 or more');
   const element = settings(document.createElement('dot-pagination'), block, ['name', 'pages', 'page']);
-  if (block.action !== undefined) {
-    need(block, 'action', 'string', path);
-    element.addEventListener('change', () => site.act({ action: block.action }, element));
-  }
+  if (block.action !== undefined) element.dataset.action = need(block, 'action', 'string', path);
   return element;
 });
 
@@ -467,81 +504,61 @@ defineBlock('menu', (block, { build, path }) => {
 // ---- the site -------------------------------------------------------------------
 
 /**
- * Build a site in `target` from `json`. Returns the running site:
- *   element       the <dot-page>
- *   page          the name of the page showing
- *   pages         all the page names
- *   go(name)      show a page
- *   update(json)  build again from new JSON
- *   destroy()     remove it
- * @param {Element} target
- * @param {object} json
- * @param {{ onAction?: (detail: object) => void, hash?: boolean }} [options]
+ * Bring a built <dot-page> to life: its pages, its links and its buttons.
+ * Everything it needs is in the page's own attributes, so this works the
+ * same on a page made by dotSite() and on one written out by toHTML().
  */
-export function dotSite(target, json, options = {}) {
-  if (!target || typeof target.append !== 'function') {
-    throw new TypeError('dotSite: the first argument must be an element to build in');
-  }
-  if (!document.getElementById(STYLE_ID)) {
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = STYLE;
-    document.head.append(style);
-  }
-
-  const root = document.createElement('dot-page');
+function run(root, options = {}) {
   const useHash = options.hash !== false;
-  let data = null;
-  let pages = {};
   let current = '';
 
+  const sections = () => [...root.children].filter((child) => child.matches('section[data-page]'));
   const site = {
     element: root,
     get page() {
       return current;
     },
     get pages() {
-      return Object.keys(pages);
+      return sections().map((section) => section.dataset.page);
+    },
+    /** The <section> of the page showing. */
+    get view() {
+      return sections().find((section) => section.dataset.page === current) ?? null;
     },
     go,
     act,
-    update,
+    toHTML,
     destroy,
   };
 
-  function build(list, path) {
-    if (!Array.isArray(list)) throw new SiteError(path, 'must be a list of blocks');
-    const fragment = document.createDocumentFragment();
-    list.forEach((block, index) => {
-      const at = `${path}[${index}]`;
-      if (!block || typeof block !== 'object' || Array.isArray(block)) {
-        throw new SiteError(at, 'a block must be an object with a "type"');
-      }
-      const make = blocks.get(block.type);
-      if (!make) {
-        throw new SiteError(
-          at,
-          `unknown block type "${block.type}". The types are: ${blockTypes().join(', ')}`,
-        );
-      }
-      const where = `${at} (${block.type})`;
-      const element = make(block, { build, path: where, site });
-      if (!(element instanceof Node)) throw new SiteError(where, 'the block built nothing');
-      if (element instanceof Element) {
-        if (block.id !== undefined) element.id = String(block.id);
-        if (block.hidden) element.hidden = true;
-        if (block.tip !== undefined) element.setAttribute('tip', String(block.tip));
-      }
-      fragment.append(element);
-    });
-    return fragment;
+  /** What the named fields on the page showing hold now. */
+  function values() {
+    const found = {};
+    for (const field of site.view?.querySelectorAll('[name]') ?? []) {
+      if (!field.localName.startsWith('dot-')) continue;
+      if (field.localName === 'dot-check') found[field.name] = field.checked;
+      else if ('value' in field) found[field.name] = field.value;
+    }
+    return found;
   }
 
-  /** Carry out what a button asks for. Links and pages are plain hrefs. */
-  function act(block, element) {
+  /** Carry out what an element's data-* attributes ask for. */
+  function act(element) {
+    const asks = element.dataset;
+    if ('validate' in asks) {
+      // Show every mistake, and stop at the first if there is one.
+      const fields = [...(site.view?.querySelectorAll('[name]') ?? [])].filter(
+        (field) => typeof field.check === 'function',
+      );
+      const bad = fields.filter((field) => !field.check());
+      if (bad.length) {
+        bad[0].focus?.();
+        return false;
+      }
+    }
     for (const verb of ['show', 'hide', 'toggle']) {
-      if (block[verb] === undefined) continue;
-      const other = root.querySelector(`#${CSS.escape(block[verb])}`);
+      if (!(verb in asks)) continue;
+      const other = root.querySelector(`#${CSS.escape(asks[verb])}`);
       if (!other) continue;
       if (other.localName === 'dot-dialog') {
         // A dialog is opened and closed, not hidden.
@@ -551,64 +568,38 @@ export function dotSite(target, json, options = {}) {
         other.hidden = verb === 'toggle' ? !other.hidden : verb === 'hide';
       }
     }
-    if (block.toast !== undefined) root.toast(block.toast);
-    if (block.action !== undefined) {
-      // What the fields on the page hold now, by name.
-      const values = {};
-      for (const field of root.querySelectorAll('[name]')) {
-        if (field.localName === 'dot-check') values[field.name] = field.checked;
-        else if (field.localName.startsWith('dot-') && 'value' in field) values[field.name] = field.value;
-      }
-      const detail = { name: block.action, block, element, values, site };
+    if ('toast' in asks) root.toast?.(asks.toast);
+    if ('action' in asks) {
+      const detail = { name: asks.action, element, values: values(), site };
       root.dispatchEvent(new CustomEvent('dot-action', { detail, bubbles: true }));
       options.onAction?.(detail);
     }
+    return true;
   }
 
-  function render(name) {
+  function show(name) {
     current = name;
-    const content = document.createDocumentFragment();
-    if (Array.isArray(data.nav) && data.nav.length) {
-      // The site's name and its links, which fold into a menu on a phone.
-      const header = document.createElement('dot-header');
-      if (data.title) header.setAttribute('heading', data.title);
-      if (data.start in pages || site.pages.length) {
-        header.setAttribute('href', `#/${data.start in pages ? data.start : site.pages[0]}`);
-      }
-      header.append(build(data.nav.map((item) => ({ type: 'button', ...item })), 'nav'));
-      for (const button of header.querySelectorAll('dot-button')) {
-        if (button.dataset.page === name) button.setAttribute('current', '');
-      }
-      content.append(header);
+    for (const section of sections()) section.hidden = section.dataset.page !== name;
+    for (const button of root.querySelectorAll('dot-header dot-button[data-page]')) {
+      button.toggleAttribute('current', button.dataset.page === name);
     }
-    content.append(build(pages[name], pathOf(name)));
-    if (Array.isArray(data.footer) && data.footer.length) {
-      const footer = document.createElement('dot-footer');
-      footer.append(build(data.footer, 'footer'));
-      content.append(footer);
-    }
-    root.replaceChildren(content);
-    if (data.title) document.title = site.pages.length > 1 ? `${data.title}: ${name}` : data.title;
+    const title = root.dataset.title;
+    if (title) document.title = site.pages.length > 1 ? `${title}: ${name}` : title;
     root.dispatchEvent(new CustomEvent('dot-page-change', { detail: { page: name, site }, bubbles: true }));
-  }
-
-  /** Where a page's blocks are in the JSON, for messages. */
-  function pathOf(name) {
-    return data.pages ? `pages.${name}` : 'blocks';
   }
 
   function fromHash() {
     const name = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-    return name in pages ? name : null;
+    return site.pages.includes(name) ? name : null;
   }
 
   function go(name, { scroll = true } = {}) {
-    if (!(name in pages)) throw new SiteError('go', `there is no page called "${name}"`);
+    if (!site.pages.includes(name)) throw new SiteError('go', `there is no page called "${name}"`);
     if (useHash && fromHash() !== name) {
-      location.hash = `#/${encodeURIComponent(name)}`; // the hashchange event renders it
+      location.hash = `#/${encodeURIComponent(name)}`; // the hashchange event shows it
       return site;
     }
-    render(name);
+    show(name);
     if (scroll) scrollTo(0, 0);
     return site;
   }
@@ -616,21 +607,192 @@ export function dotSite(target, json, options = {}) {
   function onHash() {
     const name = fromHash();
     if (name && name !== current) {
-      render(name);
+      show(name);
       scrollTo(0, 0);
     }
   }
+
+  function onClick(event) {
+    const asked = event.target.closest?.('[data-show],[data-hide],[data-toggle],[data-toast],[data-action],[data-validate]');
+    if (asked && root.contains(asked) && asked.localName !== 'dot-pagination') {
+      if (act(asked) === false) event.preventDefault();
+    }
+    const link = event.target.closest?.('dot-button[data-page]');
+    if (link && !useHash && site.pages.includes(link.dataset.page)) {
+      event.preventDefault(); // pages without the address bar: go there ourselves
+      go(link.dataset.page);
+    }
+  }
+
+  function onChange(event) {
+    const asked = event.target.closest?.('dot-pagination[data-action]');
+    if (asked) act(asked);
+  }
+
+  /** Start, or start again after the page has been rebuilt. */
+  site.start = () => {
+    const names = site.pages;
+    const first = (useHash && fromHash()) || (names.includes(current) ? current : null) || root.dataset.start;
+    show(names.includes(first) ? first : names[0]);
+    return site;
+  };
+
+  /**
+   * The whole site as the text of one HTML file. Every page's words are in
+   * it, so it can be read without scripts and by search engines; with
+   * scripts it draws itself in dots and behaves as before. `scripts` is where
+   * dot-site.js is to be loaded from.
+   */
+  function toHTML({ scripts = `https://cdn.jsdelivr.net/npm/dot-screen@${VERSION}/src/`, lang = 'en' } = {}) {
+    const copy = root.cloneNode(true);
+    const width = root.style.getPropertyValue('--dot-width');
+    // Sizes and theme values the components worked out for themselves are
+    // worked out again when the file is opened.
+    for (const element of [copy, ...copy.querySelectorAll('*')]) {
+      if (element.localName.startsWith('dot-')) element.removeAttribute('style');
+    }
+    if (width) copy.style.setProperty('--dot-width', width);
+    const start = copy.dataset.start || site.pages[0];
+    for (const section of copy.children) {
+      if (section.matches('section[data-page]')) section.hidden = section.dataset.page !== start;
+    }
+    for (const button of copy.querySelectorAll('dot-header dot-button[data-page]')) {
+      button.toggleAttribute('current', button.dataset.page === start);
+    }
+    const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const paper = root.theme?.paper ?? '#000';
+    return (
+      `<!doctype html>\n<html lang="${escape(lang)}">\n<head>\n<meta charset="utf-8">\n` +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+      `<title>${escape(root.dataset.title || 'dot-site')}</title>\n` +
+      `<style>html,body{margin:0;background:${escape(paper)}}</style>\n</head>\n<body>\n` +
+      `${copy.outerHTML}\n<script type="module">\n` +
+      `import { hydrate } from '${String(scripts).replace(/[^\w./:@~-]/g, '')}dot-site.js';\n` +
+      "hydrate(document.querySelector('dot-page'));\n</script>\n</body>\n</html>\n"
+    );
+  }
+
+  function destroy() {
+    removeEventListener('hashchange', onHash);
+    root.removeEventListener('click', onClick);
+    root.removeEventListener('change', onChange);
+  }
+
+  root.addEventListener('click', onClick);
+  root.addEventListener('change', onChange);
+  if (useHash) addEventListener('hashchange', onHash);
+  return site;
+}
+
+function addStyle() {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = STYLE;
+  document.head.append(style);
+}
+
+/**
+ * Bring to life a site already in the page as HTML: one written out by
+ * `site.toHTML()`. Returns the running site, as dotSite() does, without
+ * update().
+ * @param {Element} root the <dot-page>
+ * @param {{ onAction?: (detail: object) => void, hash?: boolean }} [options]
+ */
+export function hydrate(root, options = {}) {
+  if (!root || root.localName !== 'dot-page') {
+    throw new TypeError('hydrate: the first argument must be the <dot-page>');
+  }
+  addStyle();
+  return run(root, options).start();
+}
+
+/**
+ * Build a site in `target` from `json`. Returns the running site:
+ *   element       the <dot-page>
+ *   page          the name of the page showing
+ *   pages         all the page names
+ *   view          the <section> of the page showing
+ *   go(name)      show a page
+ *   update(json)  build again from new JSON
+ *   toHTML()      the site as the text of one HTML file
+ *   destroy()     remove it
+ * @param {Element} target
+ * @param {object} json
+ * @param {{ onAction?: (detail: object) => void, hash?: boolean }} [options]
+ */
+export function dotSite(target, json, options = {}) {
+  if (!target || typeof target.append !== 'function') {
+    throw new TypeError('dotSite: the first argument must be an element to build in');
+  }
+  addStyle();
+  const root = document.createElement('dot-page');
+  const site = run(root, options);
+  const stop = site.destroy;
 
   function update(next) {
     if (!next || typeof next !== 'object' || Array.isArray(next)) {
       throw new SiteError('site', 'the site must be an object');
     }
-    const nextPages = next.pages ?? (next.blocks ? { home: next.blocks } : null);
-    if (!nextPages || typeof nextPages !== 'object' || !Object.keys(nextPages).length) {
+    const pages = next.pages ?? (next.blocks ? { home: next.blocks } : null);
+    if (!pages || typeof pages !== 'object' || !Object.keys(pages).length) {
       throw new SiteError('site', 'give "pages" (named lists of blocks) or "blocks" (one page)');
     }
-    data = next;
-    pages = nextPages;
+    const names = Object.keys(pages);
+    // What the blocks are given: the site, knowing its pages before they exist.
+    const known = Object.create(site, { pages: { value: names } });
+
+    function build(list, path) {
+      if (!Array.isArray(list)) throw new SiteError(path, 'must be a list of blocks');
+      const fragment = document.createDocumentFragment();
+      list.forEach((block, index) => {
+        const at = `${path}[${index}]`;
+        if (!block || typeof block !== 'object' || Array.isArray(block)) {
+          throw new SiteError(at, 'a block must be an object with a "type"');
+        }
+        const make = blocks.get(block.type);
+        if (!make) {
+          throw new SiteError(
+            at,
+            `unknown block type "${block.type}". The types are: ${blockTypes().join(', ')}`,
+          );
+        }
+        const where = `${at} (${block.type})`;
+        const element = make(block, { build, path: where, site: known });
+        if (!(element instanceof Node)) throw new SiteError(where, 'the block built nothing');
+        if (element instanceof Element) {
+          if (block.id !== undefined) element.id = String(block.id);
+          if (block.hidden) element.hidden = true;
+          if (block.tip !== undefined) element.setAttribute('tip', String(block.tip));
+        }
+        fragment.append(element);
+      });
+      return fragment;
+    }
+
+    // Build everything before touching the page, so that a mistake anywhere
+    // is reported and nothing is left half changed.
+    const content = [];
+    if (Array.isArray(next.nav) && next.nav.length) {
+      // The site's name and its links, which fold into a menu on a phone.
+      const header = document.createElement('dot-header');
+      if (next.title) header.setAttribute('heading', next.title);
+      header.setAttribute('href', `#/${names.includes(next.start) ? next.start : names[0]}`);
+      header.append(build(next.nav.map((item) => ({ type: 'button', ...item })), 'nav'));
+      content.push(header);
+    }
+    for (const name of names) {
+      const section = document.createElement('section');
+      section.dataset.page = name;
+      section.hidden = true;
+      section.append(build(pages[name], next.pages ? `pages.${name}` : 'blocks'));
+      content.push(section);
+    }
+    if (Array.isArray(next.footer) && next.footer.length) {
+      const footer = document.createElement('dot-footer');
+      footer.append(build(next.footer, 'footer'));
+      content.push(footer);
+    }
 
     const theme = next.theme ?? {};
     if (typeof theme !== 'object') throw new SiteError('theme', 'must be an object');
@@ -652,26 +814,24 @@ export function dotSite(target, json, options = {}) {
     ]);
     if (theme.invert !== undefined) root.setAttribute('invert', String(Boolean(theme.invert)));
     if (theme.width) root.style.setProperty('--dot-width', `${Number(theme.width)}px`);
+    else root.style.removeProperty('--dot-width');
+    if (next.title) root.dataset.title = next.title;
+    else delete root.dataset.title;
+    if (names.includes(next.start)) root.dataset.start = next.start;
+    else delete root.dataset.start;
 
-    // Build every page once now, so that a mistake anywhere is reported at
-    // the start and not when someone first opens that page.
-    for (const name of Object.keys(pages)) build(pages[name], pathOf(name));
-    if (Array.isArray(next.nav)) build(next.nav.map((item) => ({ type: 'button', ...item })), 'nav');
-    if (Array.isArray(next.footer)) build(next.footer, 'footer');
-
-    const start = (useHash && fromHash()) || (current in pages ? current : null) || next.start;
-    render(start in pages ? start : Object.keys(pages)[0]);
+    root.replaceChildren(...content);
+    site.start();
     return site;
   }
 
-  function destroy() {
-    removeEventListener('hashchange', onHash);
+  site.update = update;
+  site.destroy = () => {
+    stop();
     root.remove();
-  }
-
+  };
   update(json);
   target.append(root);
-  if (useHash) addEventListener('hashchange', onHash);
   return site;
 }
 

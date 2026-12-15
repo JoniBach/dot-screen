@@ -44,7 +44,11 @@ const server = await serve(0);
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({
   ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' }),
-  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+  args: [
+    '--use-fake-ui-for-media-stream',
+    '--use-fake-device-for-media-stream',
+    '--autoplay-policy=no-user-gesture-required',
+  ],
 });
 const results = [];
 let failed = 0;
@@ -188,8 +192,8 @@ await test('colour mode: dots take the colour of the picture', async (page) => {
   assert.deepEqual(out.red, [255, 0, 0], 'a dark red is a small dot of full red');
   assert.equal(out.redSmaller, true);
   assert.deepEqual(out.green, [0, 255, 0]);
-  assert.deepEqual(out.grey, [255, 255, 255]);
-  assert.deepEqual(out.svgFills.sort(), ['#00ff00', '#ff0000', '#ffffff']);
+  assert.deepEqual(out.grey, [0, 0, 255], 'grey has no colour of its own: it takes the dot colour');
+  assert.deepEqual(out.svgFills.sort(), ['#0000ff', '#00ff00', '#ff0000']);
   assert.deepEqual(out.overlay, [[0, 0, 255], [255, 127, 0]]);
   assert.deepEqual(out.inverted, [128, 0, 0]);
   assert.deepEqual(out.mono, [0, 0, 255]);
@@ -1033,7 +1037,7 @@ await test('dot-site: a site from JSON, with pages, actions and checks', async (
     // pages: a link changes the hash, and the hash changes the page
     root.querySelectorAll('dot-header dot-button')[1].control.click();
     await frames();
-    out.second = [site.page, location.hash, root.querySelector('dot-heading').textContent, document.title];
+    out.second = [site.page, location.hash, site.view.querySelector('dot-heading').textContent, document.title];
     out.navNow = [...root.querySelectorAll('dot-header dot-button')].map((b) => b.hasAttribute('current'));
     site.go('home');
     await frames();
@@ -1060,7 +1064,7 @@ await test('dot-site: a site from JSON, with pages, actions and checks', async (
     ];
 
     site.update({ blocks: [{ type: 'text', text: 'Only one page now' }] });
-    out.updated = [site.pages, root.querySelector('dot-text').textContent, root.hasAttribute('theme')];
+    out.updated = [site.pages, site.view.querySelector('dot-text').textContent, root.hasAttribute('theme')];
     site.destroy();
     out.gone = document.querySelector('dot-page') === null;
     return out;
@@ -1749,6 +1753,280 @@ await test('dot-ui: code, ticker, avatar, stat, countdown, breadcrumb, paginatio
   assert.match(out.errors[1], /\(pagination\): "pages" must be a number/);
   assert.match(out.errors[2], /\(stat\): "value" is needed/);
   assert.match(out.errors[3], /items\[0\]: "to" names a page that does not exist: nowhere/);
+});
+
+await test('dot-ui: own shading and colour, bold, split, file, dates, validation, video, sound', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    await import('/src/dot-ui.js');
+    const frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    document.body.style.cssText = 'margin:0;background:#000';
+    document.body.innerHTML = `
+      <dot-page pitch="4" color="#00ff00" style="padding:40px;--dot-width:800px">
+        <dot-heading id="bold" level="2">Hm</dot-heading>
+        <dot-heading id="plain" level="2" weight="normal">Hm</dot-heading>
+        <dot-grid min="40">
+          <dot-image id="colour" src="/demo/assets/loch.svg" color-mode="picture" ratio="2/1"></dot-image>
+          <dot-image id="mono" src="/demo/assets/loch.svg" ratio="2/1"></dot-image>
+          <dot-image id="dither" src="/demo/assets/loch.svg" mode="dither" ratio="2/1"></dot-image>
+        </dot-grid>
+        <dot-split id="split" side="30" main="60"><dot-text id="side">Side</dot-text><dot-text id="main">Main</dot-text></dot-split>
+        <form id="form">
+          <dot-input id="name" name="name" label="Name" required></dot-input>
+          <dot-input id="day" name="day" label="Day" type="date"></dot-input>
+          <dot-input id="code" name="code" label="Code" pattern="[A-Z]{3}" value="abc"></dot-input>
+          <dot-select id="pick" name="pick" label="Pick" required><option value="">Choose</option><option>One</option></dot-select>
+          <dot-file id="file" name="file" label="File"></dot-file>
+          <dot-slider id="bare" name="bare" plain></dot-slider>
+        </form>
+        <dot-video id="film" src="/demo/assets/boat.webm" alt="A boat"></dot-video>
+        <dot-visualiser id="sound" src="/demo/assets/tune.wav" bars="16"></dot-visualiser>
+      </dot-page>`;
+    const root = document.querySelector('dot-page');
+    const $ = (id) => document.getElementById(id);
+    await wait(500);
+    await frames(4);
+    const circles = (element) => {
+      const box = element.getBoundingClientRect();
+      const doc = new DOMParser().parseFromString(root.screen.toSVG(), 'image/svg+xml');
+      const shift = new DOMMatrix(getComputedStyle(root.shadowRoot.querySelector('canvas')).transform);
+      return [...doc.querySelectorAll('circle')]
+        .map((c) => ({ x: Number(c.getAttribute('cx')) + shift.e, y: Number(c.getAttribute('cy')) + shift.f, r: Number(c.getAttribute('r')), fill: c.getAttribute('fill') }))
+        .filter((c) => c.x > box.left && c.x < box.right && c.y > box.top && c.y < box.bottom);
+    };
+    const out = {};
+
+    // bold headings
+    out.bold = [$('bold').source.options.weight, $('plain').source.options.weight, circles($('bold')).length > circles($('plain')).length * 1.2];
+
+    // one picture in colour puts the screen in colour; the rest keep the dot colour
+    const fills = (id) => new Set(circles($(id)).map((c) => c.fill));
+    const sizes = (id) => new Set(circles($(id)).map((c) => c.r));
+    out.shading = {
+      screen: root.screen.options.colorMode,
+      colour: fills('colour').size > 30,
+      mono: [...fills('mono')],
+      dither: [[...fills('dither')], [...sizes('dither')]],
+      shaded: sizes('mono').size > 10,
+      text: [...fills('bold')],
+    };
+
+    // the split: side by side when there is room, stacked when not
+    const beside = $('side').getBoundingClientRect().top === $('main').getBoundingClientRect().top;
+    const narrower = $('side').getBoundingClientRect().width < $('main').getBoundingClientRect().width;
+    root.style.setProperty('--dot-width', '300px');
+    await frames(4);
+    const stacked = $('main').getBoundingClientRect().top > $('side').getBoundingClientRect().top;
+    root.style.setProperty('--dot-width', '800px');
+    await frames(4);
+    out.split = [beside, narrower, stacked];
+
+    // rules on fields: nothing shown until the field is left or checked
+    const name = $('name');
+    const quiet = [name.error, name.getBoundingClientRect().height, $('form').checkValidity()];
+    const failed = name.check();
+    await frames();
+    const loud = [failed, name.error.length > 5, name.getBoundingClientRect().height];
+    name.control.value = 'Nessie';
+    name.control.dispatchEvent(new Event('input', { bubbles: true }));
+    name.refresh();
+    await frames();
+    out.rules = [quiet, loud, [name.error, name.getBoundingClientRect().height]];
+    out.pattern = [$('code').check(), $('pick').check(), $('pick').error.length > 5];
+    $('code').value = 'ABC';
+    $('pick').value = 'One';
+    $('code').setAttribute('error', 'Taken');
+    out.own = [$('code').error, $('pick').check()];
+    $('code').removeAttribute('error');
+    await frames();
+    out.formGood = $('form').checkValidity();
+
+    // dates and files
+    $('day').value = '2027-06-21';
+    const chosen = new DataTransfer();
+    chosen.items.add(new File(['hello'], 'ticket.png', { type: 'image/png' }));
+    $('file').control.files = chosen.files;
+    $('file').control.dispatchEvent(new Event('change', { bubbles: true }));
+    const sent = new FormData($('form'));
+    out.fields = [$('day').control.type, $('file').value, sent.get('day'), sent.get('file') instanceof File && sent.get('file').name, $('bare').getBoundingClientRect().height];
+
+    // video: its own controls
+    const film = $('film');
+    film.scrollIntoView();
+    await wait(900);
+    const $$ = (name) => film.shadowRoot.querySelector(name);
+    const still = [film.media.tagName, film.media.paused, Number.isFinite(film.media.duration), $$('.play').getAttribute('icon'), $$('.time').textContent];
+    const picture = circles($$('dot-image')).length;
+    $$('.play').control.click();
+    await wait(900);
+    const playing = [film.media.paused, $$('.play').getAttribute('icon'), $$('.play').control.getAttribute('aria-label'), film.media.currentTime > 0.3];
+    $$('.sound').control.click();
+    $$('.seek').control.value = 500;
+    $$('.seek').control.dispatchEvent(new Event('input', { bubbles: true, composed: true })); // as a real drag is
+    await wait(250);
+    const moved = [film.media.muted, $$('.sound').getAttribute('icon'), Math.abs(film.media.currentTime - film.media.duration / 2) < 1.2];
+    $$('.play').control.click();
+    await wait(150);
+    out.video = [still, picture > 3000, playing, moved, film.media.paused];
+
+    // sound: bars rise while it plays
+    const sound = $('sound');
+    sound.scrollIntoView();
+    await frames(4);
+    const quietBars = circles(sound).length;
+    sound.toggle();
+    let most = 0;
+    let state = [];
+    for (let i = 0; i < 12; i++) {
+      await wait(120);
+      most = Math.max(most, circles(sound).length);
+      if (i === 4) state = [sound.animated, sound.shadowRoot.querySelector('button').getAttribute('aria-label')];
+    }
+    sound.toggle();
+    await wait(100);
+    out.sound = [sound.media.tagName, state, most > quietBars + 100, sound.animated];
+    return out;
+  });
+  assert.deepEqual(out.bold, ['bold', 'normal', true]);
+  assert.deepEqual(out.shading, {
+    screen: 'picture',
+    colour: true,
+    mono: ['#00ff00'],
+    dither: [['#00ff00'], [1.8]],
+    shaded: true,
+    text: ['#00ff00'],
+  });
+  assert.deepEqual(out.split, [true, true, true]);
+  assert.deepEqual(out.rules, [['', 108, false], [false, true, 156], ['', 108]], 'a message, and room for it, only once checked');
+  assert.deepEqual(out.pattern, [false, false, true]);
+  assert.deepEqual(out.own, ['Taken', true]);
+  assert.equal(out.formGood, true);
+  assert.deepEqual(out.fields, ['date', 'ticket.png', '2027-06-21', 'ticket.png', 44]);
+  assert.deepEqual(out.video[0], ['VIDEO', true, true, 'play', '0:00 / 0:05']);
+  assert.equal(out.video[1], true);
+  assert.deepEqual(out.video[2], [false, 'pause', 'Pause', true]);
+  assert.deepEqual(out.video[3], [true, 'mute', true]);
+  assert.equal(out.video[4], true);
+  assert.deepEqual(out.sound, ['AUDIO', [true, 'Pause'], true, false]);
+});
+
+await test('dot-site: written out as HTML, and brought back to life', async (page) => {
+  await blank(page);
+  const html = await page.evaluate(async () => {
+    const { dotSite } = await import('/src/dot-site.js');
+    const site = dotSite(document.body, {
+      title: 'Export <me>',
+      theme: { preset: 'paper', pitch: 4, width: 700 },
+      nav: [{ text: 'Home', to: 'home' }, { text: 'Two', to: 'two' }],
+      footer: [{ type: 'text', text: 'The foot' }],
+      start: 'home',
+      pages: {
+        home: [
+          { type: 'heading', text: 'Welcome & hello' },
+          { type: 'text', text: 'Read me without scripts. See [two](#/two).' },
+          { type: 'input', name: 'who', label: 'Who', required: true },
+          { type: 'button', text: 'Toggle', toggle: 'note', id: 'toggle' },
+          { type: 'button', text: 'Send', action: 'send', validate: true, toast: 'Sent', id: 'send' },
+          { type: 'panel', id: 'note', hidden: true, blocks: [{ type: 'text', text: 'A note' }] },
+        ],
+        two: [{ type: 'heading', text: 'Second page' }],
+      },
+    }, { hash: false });
+    await new Promise((done) => setTimeout(done, 200));
+    site.go('two'); // the file still opens on the start page
+    return site.toHTML({ scripts: '/src/' });
+  });
+  assert.match(html, /^<!doctype html>/);
+  assert.match(html, /<title>Export &lt;me><\/title>/);
+  assert.match(html, /Read me without scripts\./, 'the words are in the file');
+  assert.match(html, /<section data-page="two" hidden="">/);
+  assert.doesNotMatch(html, /<section data-page="home" hidden/);
+  assert.doesNotMatch(html, /<dot-(heading|text|button|input)[^>]*style=/, 'no sizes worked out by script are kept');
+  assert.match(html, /<dot-page[^>]*style="--dot-width: ?700px;?"/);
+  assert.match(html, /import \{ hydrate \} from '\/src\/dot-site\.js'/);
+
+  await page.route('**/exported.html', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto(`${base}/exported.html`);
+  await page.waitForFunction(() => document.querySelector('dot-page')?.screen);
+  const out = await page.evaluate(async () => {
+    const frames = async (n = 4) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    const root = document.querySelector('dot-page');
+    const q = (id) => root.querySelector(`#${id}`);
+    await frames();
+    const visible = () => [...root.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.page);
+    const out = { theme: [root.getAttribute('theme'), root.pitch, getComputedStyle(document.body).backgroundColor], title: document.title, start: visible() };
+    out.drawn = (root.screen.toSVG().match(/<circle/g) || []).length > 500;
+    q('toggle').control.click();
+    out.toggle = !q('note').hidden;
+    let heard = null;
+    root.addEventListener('dot-action', (event) => (heard = event.detail));
+    q('send').control.click();
+    await frames();
+    const blocked = [heard, root.querySelector('dot-input').error.length > 5, root.shadowRoot.querySelector('dot-toast')];
+    root.querySelector('dot-input').value = 'Nessie';
+    q('send').control.click();
+    await frames();
+    out.send = [blocked, heard?.name, heard?.values, root.shadowRoot.querySelector('dot-toast')?.textContent];
+    root.querySelectorAll('dot-header dot-button')[1].control.click();
+    await frames();
+    out.second = [visible(), location.hash, root.querySelectorAll('dot-header dot-button')[1].hasAttribute('current'), document.title];
+    return out;
+  });
+  assert.deepEqual(out.theme, ['paper', 4, 'rgb(244, 239, 230)']);
+  assert.equal(out.title, 'Export <me>: home');
+  assert.deepEqual(out.start, ['home']);
+  assert.equal(out.drawn, true);
+  assert.equal(out.toggle, true);
+  assert.deepEqual(out.send, [[null, true, null], 'send', { who: 'Nessie' }, 'Sent'], 'a button that validates does nothing until the fields are good');
+  assert.deepEqual(out.second, [['two'], '#/two', true, 'Export <me>: two']);
+});
+
+await test('example site: what a screen reader is told', async (page) => {
+  await page.goto(`${base}/demo/site.html#/forms`);
+  await page.waitForFunction(() => window.site?.element?.screen);
+  await page.waitForTimeout(400);
+  const tree = await page.locator('body').ariaSnapshot();
+  for (const line of [
+    '- banner:',
+    '- link "dot-site":',
+    '- navigation:',
+    '- link "Forms":',
+    '- heading "Forms" [level=1]',
+    '- textbox "Your name" [required]',
+    '- textbox "Email" [required]',
+    '- combobox "Sailing":',
+    '- group "Where to sit":',
+    '- radio "On deck" [checked]',
+    '- slider "Seats": "2"',
+    '- textbox "Anything else"',
+    '- checkbox "Send me the newsletter" [checked]',
+    '- switch "A switch"',
+    '- button "Send"',
+    '- contentinfo:',
+  ]) {
+    assert.ok(tree.includes(line), `the page should have: ${line}\n${tree}`);
+  }
+  assert.ok(!tree.includes('- text: Send me the newsletter'), 'a tick box says its label once');
+  assert.ok(!tree.includes('canvas'), 'the dots themselves are hidden from it');
+
+  // the keyboard reaches the header, then every field in turn
+  const stops = [];
+  for (let i = 0; i < 9; i++) {
+    await page.keyboard.press('Tab');
+    stops.push(
+      await page.evaluate(() => {
+        let element = document.activeElement;
+        while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+        return element.getAttribute('aria-label') || element.textContent.trim() || element.getRootNode().host?.textContent.trim();
+      }),
+    );
+  }
+  assert.deepEqual(stops, ['dot-site', 'Home', 'Blocks', 'Forms', 'More', 'How', 'Your name', 'Email', 'Day']);
 });
 
 await test('example site: built from one JSON file', async (page) => {

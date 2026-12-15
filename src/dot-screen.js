@@ -348,8 +348,9 @@ export function dotScreen(canvas, options = {}) {
             r = dotColour[0];
             g = dotColour[1];
             b = dotColour[2];
-          } else if (from !== pixels && most - Math.min(r, g, b) < 16) {
-            // White or grey in an overlay (text, for one) takes the dot colour.
+          } else if (most - Math.min(r, g, b) < 16 && (from !== pixels || !ownColour)) {
+            // White or grey has no colour of its own, so it takes the dot
+            // colour: text in an overlay, and the grey parts of a picture.
             r = dotColour[0];
             g = dotColour[1];
             b = dotColour[2];

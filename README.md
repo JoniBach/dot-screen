@@ -339,7 +339,8 @@ dotScreen(canvas, { source: video, colorMode: 'picture' });
 
 - On a dark screen the colour is given at full strength, because the dot's
   size already shows how bright the picture is: a dark red is a small dot of
-  pure red.
+  pure red. Grey and white have no colour of their own, so they take the
+  `color` option.
 - With `invert`, for dark dots on paper, each dot keeps the picture's own
   colour.
 - White or grey in an overlay, such as text, takes the `color` option; a
@@ -440,6 +441,29 @@ with it.
 | `<dot-pagination>` | `page`, `pages`, `name` | the way through a run of pages; sends `change` |
 | `<dot-carousel>` | `selected`, `auto` | its children one at a time, with buttons, marks and swiping |
 | `<dot-menu>` | `label` | a button that drops a list of `<dot-button>`s |
+| `<dot-split>` | `side`, `main`, `gap` | a narrow side column beside a main one; they stack when there is no room |
+| `<dot-file>` | `name`, `label`, `accept`, `multiple`, `required`, `disabled` | a field for choosing a file; `files` is what was chosen |
+| `<dot-video>` | `src`, `alt`, `ratio`, `fit`, `autoplay`, `loop` | a video with play, position, time and sound controls |
+| `<dot-visualiser>` | `src`, `for`, `bars` | sound as bars that rise and fall; `src` plays a file with its own button, `for` follows another element |
+
+**Shading and colour of one picture.** The page has one shading and colour
+setting, and a picture can differ from it. On `<dot-image>`, `<dot-card>`,
+`<dot-backdrop>`, `<dot-avatar>` and `<dot-video>`, `color-mode="picture"`
+shows that picture in colour on a one-colour page, `color-mode="mono"` shows
+it in the dot colour on a colour page, and `mode="dither"` or
+`mode="threshold"` draws it with every dot fully on or off. A dithered or
+thresholded picture is in one colour.
+
+**Headings are bold.** `weight="bold"` thickens the strokes of any text at
+scale 2 and above; headings have it unless given `weight="normal"`.
+
+**Rules on fields.** `<dot-input>` takes `required`, `pattern`, `min`, `max`,
+`minlength` and `maxlength`, and types `date`, `time`, `month`, `week` and
+`datetime-local`, which open the browser's own picker. `<dot-select>`,
+`<dot-textarea>` and `<dot-file>` take `required`. A value that breaks a rule
+shows the browser's own message under the field once the field has been left,
+and stops a `<form>` being sent. `field.check()` shows it at once and returns
+whether the value is good; `error="…"` shows a message of your own.
 
 Any component can have a `tip` attribute: a short note the page shows beside
 it when it is pointed at or has the keyboard. A `<dot-button>` takes an `icon`
@@ -558,6 +582,15 @@ Each block becomes one component, so JSON and HTML can do the same things.
 | `pagination` | `name`, `pages`, `page`, `action` (sent when the page changes) |
 | `carousel` | `blocks`, `auto`, `selected` |
 | `menu` | `label`, `items` (a list of buttons) |
+| `split` | `side`, `main` (each a list of blocks), `sideWidth`, `mainWidth`, `gap` |
+| `file` | `name`, `label`, `accept`, `multiple`, `required` |
+| `video` | `src`, `alt`, `ratio`, `autoplay`, `loop` |
+| `visualiser` | `src`, `bars` |
+
+`image`, `card`, `backdrop` and `video` also take `mode` and `colorMode` for
+that picture alone, and `input` takes `required`, `pattern`, `min`, `max`,
+`minlength`, `maxlength` and the kinds `date`, `time`, `month`, `week` and
+`datetime-local`.
 
 `options` is a list of texts, or of `{ "value", "text" }`. In the `text` of a
 heading, text or quote, `[words](address)` is a link and `*words*` is emphasis:
@@ -574,6 +607,7 @@ A button does one of a small fixed set of things:
 | `show`, `hide`, `toggle` | shows or hides the block with that `id`, or opens and closes a dialog |
 | `toast: 'Saved'` | shows a short message at the foot of the window |
 | `action: 'name'` | tells your script, and does nothing itself; the event carries the values of the page's fields |
+| `validate: true` | checks the page's fields first; if one is not valid it shows the messages and does nothing else |
 
 - **Pages** are kept in the address as `#/book`, so the back button works and
   no server set-up is needed.
@@ -588,7 +622,29 @@ A button does one of a small fixed set of things:
 - **Editors can check it**: `schema/dot-site.schema.json` is a JSON Schema for
   the format.
 
-`dotSite` returns `{ element, page, pages, go(name), update(json), destroy() }`.
+`dotSite` returns `{ element, page, pages, view, go(name), update(json),
+toHTML(), destroy() }`. Every page is built at the start, each in its own
+`<section>`, and `view` is the one showing.
+
+### One HTML file
+
+`site.toHTML()` returns the whole site as the text of one HTML file. Every
+page's words are in the file as ordinary elements, so it can be read without
+scripts and by search engines that do not run them. With scripts it draws
+itself in dots and its pages, links and buttons work as before, with no JSON:
+
+```js
+const html = site.toHTML(); // loads dot-site.js from the jsDelivr CDN
+const html = site.toHTML({ scripts: '/js/dot-screen/' }); // or from your own folder
+```
+
+The file ends with two lines of script: `import { hydrate } from '…/dot-site.js'`
+and `hydrate(document.querySelector('dot-page'))`. `hydrate` brings to life any
+`<dot-page>` laid out that way, and returns the same object as `dotSite`
+without `update`. What a button does is kept in `data-` attributes, which is
+why it survives. Block types of your own are written out as they stand, but
+their script is yours to load again. The example site has a button in its
+footer that saves it this way.
 
 ### Behaviour in script
 
@@ -621,19 +677,23 @@ defineBlock('clock', () => {
 ```
 
 `demo/site.html` and `demo/site.json` are a five-page example using both.
+`demo/assets/` holds its picture, a short film and a tune.
 
 ### Limits of this first version
 
-- One `<dot-page>` to a document, and one shading mode and colour mode for
-  the whole page.
+- One `<dot-page>` to a document. A picture can have its own colour, and
+  dither or threshold shading, but opacity shading is for the whole page.
 - Text can hold links and emphasis, but one size and one font: there is no
   bold or italic lettering.
 - Pictures must be on the same site or served with CORS headers.
-- A page built from JSON is empty until the script runs, so search engines
-  that do not run scripts see nothing.
+- A page built from JSON is empty until the script runs; `site.toHTML()`
+  writes it out as HTML for search engines and readers without scripts.
+- A video or sound file needs a server that can send parts of a file (most
+  do) for the position bar to move through it.
 - In a text area, tapping places the caret by the hidden real text, which
   wraps differently from the dots, so the caret can land a little off.
-- There is no date or file field, and no built-in validation messages.
+- Messages for a value that is not valid are the browser's own, in the
+  browser's language.
 
 ## How it works
 

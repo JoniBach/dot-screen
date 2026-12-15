@@ -82,6 +82,7 @@ export class DotPage extends HTMLElementBase {
   #frameRequest = 0;
   #size = '';
   #pitchDrawn = 0;
+  #colour = null; // whether the screen is in colour: the theme's wish, or any part's
   #onChange = () => {
     // Crossing the narrow width changes the pitch, and so every layout.
     if (this.pitch !== this.#pitchDrawn) this.attributeChangedCallback();
@@ -136,6 +137,7 @@ export class DotPage extends HTMLElementBase {
 
   attributeChangedCallback() {
     if (!this.#screen) return;
+    this.#colour = null;
     this.#applyTheme();
     this.#screen.set(this.#screenOptions());
     for (const part of this.#parts) part.layout();
@@ -232,7 +234,17 @@ export class DotPage extends HTMLElementBase {
 
   #screenOptions() {
     const { color, invert, mode, colorMode, dotSize, minSize, transition } = this.theme;
-    return { cell: this.pitch, color, invert, mode, colorMode, dotSize, minSize, transition };
+    const coloured = this.#colour ?? colorMode === 'picture';
+    return {
+      cell: this.pitch,
+      color,
+      invert,
+      mode,
+      colorMode: coloured ? 'picture' : 'mono',
+      dotSize,
+      minSize,
+      transition,
+    };
   }
 
   #draw(now) {
@@ -285,6 +297,12 @@ export class DotPage extends HTMLElementBase {
     const over = this.#over.getContext('2d');
     base.clearRect(0, 0, cols, rows);
     over.clearRect(0, 0, cols, rows);
+    // The screen is in colour if the theme says so, or any part asks for it.
+    const colour = this.theme.colorMode === 'picture' || [...this.#parts].some((part) => part.wantsColour);
+    if (colour !== this.#colour) {
+      this.#colour = colour;
+      screen.set({ colorMode: colour ? 'picture' : 'mono' });
+    }
     if (!this.#ordered) {
       // Lower layers first (the page, then dialogs, toasts, tips), and
       // within a layer the order of the page.
@@ -317,7 +335,7 @@ export class DotPage extends HTMLElementBase {
         layer.rect(0, 0, width, height);
         layer.clip();
       }
-      part.paintDots({ base, over, cols: width, rows: height, now, pitch, place });
+      part.paintDots({ base, over, cols: width, rows: height, now, pitch, place, colour });
       base.restore();
       over.restore();
       if (part.animated) moving = true;
@@ -439,13 +457,14 @@ function tidy(text) {
 /**
  * <dot-text>: a block of text in the dot matrix font.
  * Attributes: scale (the largest size; it shrinks to fit narrow screens),
- * align, speed, cursor, backdrop, margin.
+ * weight (bold or normal; headings are bold), align, speed, cursor, backdrop,
+ * margin.
  * Inside it, <a href> is a link (underlined; it fills when pointed at or
  * focused) and <b>, <strong>, <em>, <i> and <mark> are emphasis (dots and
  * gaps swapped). A blank line, or <br>, starts a new paragraph.
  */
 export class DotText extends DotPart {
-  static observedAttributes = ['scale', 'align', 'speed', 'cursor', 'backdrop', 'margin', 'level'];
+  static observedAttributes = ['scale', 'align', 'speed', 'cursor', 'backdrop', 'margin', 'level', 'weight'];
 
   #source = textSource({ padding: 0, follow: false, backdrop: 'none' });
   #watch = null;
@@ -496,6 +515,11 @@ export class DotText extends DotPart {
   /** The largest size the text is set at, in dots per font pixel. */
   get defaultScale() {
     return 1;
+  }
+
+  /** The weight when none is asked for. */
+  get defaultWeight() {
+    return 'normal';
   }
 
   /** The text source behind the block: print(), restart(), printed. */
@@ -597,6 +621,7 @@ export class DotText extends DotPart {
     this.#source.set({
       text,
       scale,
+      weight: this.getAttribute('weight') || this.defaultWeight,
       align: this.getAttribute('align') || 'left',
       speed: number(this.getAttribute('speed'), 0),
       cursor: this.hasAttribute('cursor'),
@@ -723,21 +748,30 @@ export class DotHeading extends DotText {
   get defaultScale() {
     return { 1: 4, 2: 3, 3: 2 }[this.level] ?? 1;
   }
+
+  get defaultWeight() {
+    return 'bold';
+  }
 }
 
 // ---- pictures ----------------------------------------------------------------
 
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)([?#]|$)/i;
+// Ordered-dither levels, 0 to 255, for a picture with its own shading.
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((n) => (n + 0.5) * 16);
 
 /**
  * <dot-image>: a picture or a video, shaded in dots.
- * Attributes: src, alt, ratio (as "16/9"), fit (cover or contain).
+ * Attributes: src, alt, ratio (as "16/9"), fit (cover or contain), mode
+ * (dither or threshold, for this picture alone; with threshold), color-mode
+ * (picture or mono, whatever the page's setting).
  * The file must be on the same site, or be served with CORS headers.
  */
 export class DotImage extends DotPart {
-  static observedAttributes = ['src', 'alt', 'ratio', 'fit'];
+  static observedAttributes = ['src', 'alt', 'ratio', 'fit', 'mode', 'color-mode', 'threshold', 'manual'];
 
   #media = null;
+  #work = null; // a canvas for changing the picture's pixels
 
   constructor() {
     super();
@@ -766,9 +800,14 @@ export class DotImage extends DotPart {
     const media = document.createElement(video ? 'video' : 'img');
     media.crossOrigin = 'anonymous';
     if (video) {
-      Object.assign(media, { muted: true, loop: true, playsInline: true, autoplay: true });
+      // By itself a video is a moving picture: silent, and round and round.
+      // `manual` leaves it still, for something else to play (<dot-video>).
+      const moving = !this.hasAttribute('manual');
+      Object.assign(media, { muted: moving, loop: moving, autoplay: moving, playsInline: true, preload: 'auto' });
       media.setAttribute('aria-label', this.getAttribute('alt') ?? '');
-      media.addEventListener('loadeddata', () => this.page?.invalidate());
+      for (const type of ['loadeddata', 'seeked', 'play', 'pause']) {
+        media.addEventListener(type, () => this.page?.invalidate());
+      }
     } else {
       media.alt = this.getAttribute('alt') ?? '';
       media.decoding = 'async';
@@ -784,20 +823,67 @@ export class DotImage extends DotPart {
     if (ratio) this.style.aspectRatio = ratio.replace(':', '/');
   }
 
-  paintDots({ base, cols, rows }) {
+  /** The real <img> or <video> inside. */
+  get media() {
+    return this.#media;
+  }
+
+  /** True when this picture is to be in colour whatever the page's setting. */
+  get wantsColour() {
+    return this.getAttribute('color-mode') === 'picture';
+  }
+
+  paintDots({ base, cols, rows, colour }) {
     const media = this.#media;
     if (!media) return;
     const width = media.videoWidth || media.naturalWidth;
     const height = media.videoHeight || media.naturalHeight;
     if (!width || !height) return;
-    base.imageSmoothingQuality = 'high';
     const cover = this.getAttribute('fit') !== 'contain';
     const scale = cover
       ? Math.max(cols / width, rows / height)
       : Math.min(cols / width, rows / height);
     const w = width * scale;
     const h = height * scale;
-    base.drawImage(media, (cols - w) / 2, (rows - h) / 2, w, h);
+
+    // Its own shading or colour setting, where that differs from the page's:
+    // work on the pixels before they join the page.
+    const mode = this.getAttribute('mode');
+    const ownColour = (this.getAttribute('color-mode') ?? (this.page?.theme.colorMode || 'mono')) === 'picture';
+    const dither = mode === 'dither';
+    const cut = mode === 'threshold';
+    const grey = colour && !ownColour;
+    if (!dither && !cut && !grey) {
+      base.imageSmoothingQuality = 'high';
+      base.drawImage(media, (cols - w) / 2, (rows - h) / 2, w, h);
+      return;
+    }
+    if (!this.#work || this.#work.width !== cols || this.#work.height !== rows) {
+      this.#work = makeCanvas(cols, rows);
+    }
+    const g = this.#work.getContext('2d', { willReadFrequently: true });
+    g.clearRect(0, 0, cols, rows);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(media, (cols - w) / 2, (rows - h) / 2, w, h);
+    let picture;
+    try {
+      picture = g.getImageData(0, 0, cols, rows);
+    } catch {
+      base.drawImage(media, (cols - w) / 2, (rows - h) / 2, w, h); // not readable: as it comes
+      return;
+    }
+    const data = picture.data;
+    const level = Math.min(1, Math.max(0, number(this.getAttribute('threshold'), 0.5))) * 255;
+    for (let y = 0, i = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++, i += 4) {
+        let value = (data[i] * 54 + data[i + 1] * 183 + data[i + 2] * 19) >> 8;
+        if (dither) value = value > BAYER4[(y & 3) * 4 + (x & 3)] ? 255 : 0;
+        else if (cut) value = value >= level ? 255 : 0;
+        data[i] = data[i + 1] = data[i + 2] = value;
+      }
+    }
+    g.putImageData(picture, 0, 0);
+    base.drawImage(this.#work, 0, 0);
   }
 
   get animated() {
@@ -1120,7 +1206,7 @@ export class DotSpacer extends HTMLElementBase {
  * Put it first in the page, so that everything else is drawn over it.
  */
 export class DotBackdrop extends DotImage {
-  static observedAttributes = ['src', 'alt', 'fit', 'pattern', 'strength'];
+  static observedAttributes = ['src', 'alt', 'fit', 'pattern', 'strength', 'mode', 'color-mode', 'threshold'];
 
   constructor() {
     super();
@@ -1308,26 +1394,54 @@ export class DotBadge extends DotPart {
 
 const FIELD_ROWS = 15; // the box of a text field
 const LABEL_ROWS = 12; // a label above it, with its gap
+const ERROR_ROWS = 12; // a message below it, when it is not valid
+
+/** The message under a field: a warning sign and what is wrong. */
+function drawError(layer, text, y, cols) {
+  layer.fillStyle = INK;
+  drawIcon(layer, 'warning', 0, y + 3);
+  drawLine(layer, printable(text).slice(0, Math.max(1, Math.floor((cols - 10) / GLYPH_ADVANCE))), 10, y + 3);
+}
+
+const PICKERS = ['date', 'time', 'month', 'week', 'datetime-local'];
 
 /**
  * <dot-input>: a one-line text field. Attributes: name, value, label,
- * placeholder, type (text, email, password, number, search, tel, url),
- * required, disabled. Inside is a real <input>, so typing, pasting, the
+ * placeholder, type (text, email, password, number, search, tel, url, and
+ * date, time, month, week, datetime-local, which open the browser's picker),
+ * required, pattern, min, max, minlength, maxlength, disabled, error (a
+ * message to show under it). A value that breaks a rule shows the browser's
+ * own message once the field has been left; check() shows it at once. Inside is a real <input>, so typing, pasting, the
  * keyboard on a phone and forms all work; `value` reads and sets it.
  */
 export class DotInput extends DotPart {
   static formAssociated = true;
-  static observedAttributes = ['name', 'value', 'label', 'placeholder', 'type', 'required', 'disabled'];
+  static observedAttributes = [
+    'name',
+    'value',
+    'label',
+    'placeholder',
+    'type',
+    'required',
+    'disabled',
+    'pattern',
+    'min',
+    'max',
+    'minlength',
+    'maxlength',
+    'error',
+  ];
 
   #input = document.createElement('input');
   #internals = null;
   #focused = false;
+  #touched = false; // it has been left once, so mistakes may be shown
 
   constructor() {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
       `<style>:host{display:block;position:relative;max-width:calc(var(--dot,3px)*160);${SPACE_BELOW}}${HOST}` +
-      'input{position:absolute;left:0;bottom:0;width:100%;box-sizing:border-box;margin:0;padding:0;border:0;' +
+      'input{position:absolute;left:0;width:100%;box-sizing:border-box;margin:0;padding:0;border:0;' +
       `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;font-size:16px}</style>`;
     this.shadowRoot.append(this.#input);
     try {
@@ -1348,7 +1462,17 @@ export class DotInput extends DotPart {
     });
     this.#input.addEventListener('blur', () => {
       this.#focused = false;
-      redraw();
+      this.#touched = true;
+      this.refresh();
+    });
+    // A date or a time has a picker of the browser's own: open it on a click.
+    this.#input.addEventListener('click', () => {
+      if (!PICKERS.includes(this.#input.type)) return;
+      try {
+        this.#input.showPicker?.();
+      } catch {
+        // not allowed just now: typing still works
+      }
     });
     // "change" does not leave a shadow root by itself: pass it on.
     this.#input.addEventListener('change', () =>
@@ -1361,8 +1485,10 @@ export class DotInput extends DotPart {
     if (name === 'value') input.value = after ?? '';
     else if (name === 'label') input.setAttribute('aria-label', after ?? '');
     else if (name === 'type') {
-      const allowed = ['text', 'email', 'password', 'number', 'search', 'tel', 'url'];
+      const allowed = ['text', 'email', 'password', 'number', 'search', 'tel', 'url', ...PICKERS];
       input.type = allowed.includes(after) ? after : 'text';
+    } else if (name === 'error') {
+      // drawn under the field; nothing to pass on
     } else if (name === 'required' || name === 'disabled') input[name] = after !== null;
     else if (after === null) input.removeAttribute(name);
     else input.setAttribute(name, after);
@@ -1389,15 +1515,41 @@ export class DotInput extends DotPart {
     return this.#input;
   }
 
-  layout() {
-    const rows = FIELD_ROWS + (this.getAttribute('label') ? LABEL_ROWS : 0);
-    this.style.height = `${rows * this.pitch}px`;
+  /**
+   * What is wrong with the value, if anything: the `error` attribute, or once
+   * the field has been left, the browser's own message for a value that
+   * breaks required, type, pattern, min or max.
+   */
+  get error() {
+    const own = this.getAttribute('error');
+    if (own) return own;
+    const input = this.#input;
+    return this.#touched && !input.validity.valid ? input.validationMessage || 'Not valid' : '';
   }
 
-  paintDots({ over, cols, rows, now }) {
+  /** Show any mistake now, and say whether the value is good. */
+  check() {
+    this.#touched = true;
+    this.refresh();
+    return !this.error;
+  }
+
+  layout() {
+    const labelRows = this.getAttribute('label') ? LABEL_ROWS : 0;
+    const input = this.#input;
+    input.style.top = `calc(var(--dot,3px)*${labelRows})`;
+    if (this.#internals?.setValidity) {
+      if (input.validity.valid) this.#internals.setValidity({});
+      else this.#internals.setValidity({ customError: true }, input.validationMessage || 'Not valid', input);
+    }
+    this.style.height = `${(FIELD_ROWS + labelRows + (this.error ? ERROR_ROWS : 0)) * this.pitch}px`;
+  }
+
+  paintDots({ over, cols, now }) {
     const label = this.getAttribute('label');
-    const top = rows - FIELD_ROWS;
+    const top = label ? LABEL_ROWS : 0;
     if (label) drawLine(over, label, 0, 0);
+    if (this.error) drawError(over, this.error, top + FIELD_ROWS, cols);
 
     over.fillStyle = CLEAR;
     over.fillRect(0, top, cols, FIELD_ROWS);
@@ -1451,6 +1603,7 @@ export class DotCheck extends DotPart {
     const label = this.shadowRoot.querySelector('label');
     const words = document.createElement('span');
     words.className = 'unseen';
+    words.setAttribute('aria-hidden', 'true'); // the box itself is given the words as its name
     words.append(document.createElement('slot'));
     label.append(this.#input, words);
     try {
@@ -1513,6 +1666,7 @@ export class DotCheck extends DotPart {
 
   layout() {
     this.#text = tidy(this.textContent).replace(/\n+/g, ' ');
+    this.#input.setAttribute('aria-label', this.#text);
     const box = this.hasAttribute('switch') ? 19 : 11;
     const cols = box + 4 + lineWidth(this.#text);
     this.style.width = `${cols * this.pitch}px`;
@@ -1980,6 +2134,7 @@ export class DotField extends DotPart {
   static formAssociated = true;
 
   focused = false;
+  touched = false; // it has been left once, so mistakes may be shown
   #internals = null;
 
   constructor() {
@@ -1989,6 +2144,28 @@ export class DotField extends DotPart {
     } catch {
       // no form association in this browser: the field still works alone
     }
+  }
+
+  /** What is wrong with the value, if anything (see <dot-input>). */
+  get error() {
+    const own = this.getAttribute('error');
+    if (own) return own;
+    const control = this.control;
+    return this.touched && control?.validity && !control.validity.valid
+      ? control.validationMessage || 'Not valid'
+      : '';
+  }
+
+  /** Rows of dots the message takes. */
+  get errorRows() {
+    return this.error ? ERROR_ROWS : 0;
+  }
+
+  /** Show any mistake now, and say whether the value is good. */
+  check() {
+    this.touched = true;
+    this.refresh();
+    return !this.error;
   }
 
   /** Follow a real control inside: its value, its focus and its changes. */
@@ -2007,13 +2184,20 @@ export class DotField extends DotPart {
     });
     control.addEventListener('blur', () => {
       this.focused = false;
-      this.page?.invalidate();
+      this.touched = true;
+      this.refresh();
     });
   }
 
-  /** Tell the form the value, and draw again. */
+  /** Tell the form the value and whether it is good, and draw again. */
   sync() {
-    this.#internals?.setFormValue(this.value ?? '');
+    this.#internals?.setFormValue(this.formValue ?? this.value ?? '');
+    const control = this.control;
+    if (control?.validity && this.#internals?.setValidity) {
+      if (control.validity.valid) this.#internals.setValidity({});
+      else this.#internals.setValidity({ customError: true }, control.validationMessage || 'Not valid', control);
+    }
+    if (this.touched) this.layout();
     this.page?.invalidate();
   }
 
@@ -2040,7 +2224,7 @@ const FIELD_STYLE =
  * own list, which on a phone is the usual wheel or sheet.
  */
 export class DotSelect extends DotField {
-  static observedAttributes = ['name', 'label', 'value', 'disabled'];
+  static observedAttributes = ['name', 'label', 'value', 'disabled', 'required', 'error'];
 
   #select = document.createElement('select');
   #watch = null;
@@ -2048,7 +2232,7 @@ export class DotSelect extends DotField {
   constructor() {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
-      `<style>${FIELD_STYLE}select{position:absolute;left:0;bottom:0;width:100%;margin:0;` +
+      `<style>${FIELD_STYLE}select{position:absolute;left:0;width:100%;margin:0;` +
       `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;font-size:16px;cursor:pointer}</style>`;
     this.shadowRoot.append(this.#select);
     this.adopt(this.#select);
@@ -2071,7 +2255,7 @@ export class DotSelect extends DotField {
 
   attributeChangedCallback(name, before, after) {
     if (name === 'value') this.#select.value = after ?? '';
-    else if (name === 'disabled') this.#select.disabled = after !== null;
+    else if (name === 'disabled' || name === 'required') this.#select[name] = after !== null;
     else if (name === 'label') this.#select.setAttribute('aria-label', after ?? '');
     this.sync();
     super.attributeChangedCallback();
@@ -2104,12 +2288,14 @@ export class DotSelect extends DotField {
   }
 
   layout() {
-    this.style.height = `${(FIELD_ROWS + this.labelRows) * this.pitch}px`;
+    this.#select.style.top = `calc(var(--dot,3px)*${this.labelRows})`;
+    this.style.height = `${(FIELD_ROWS + this.labelRows + this.errorRows) * this.pitch}px`;
   }
 
-  paintDots({ over, cols, rows }) {
-    const top = rows - FIELD_ROWS;
+  paintDots({ over, cols }) {
+    const top = this.labelRows;
     if (this.label) drawLine(over, this.label, 0, 0);
+    if (this.error) drawError(over, this.error, top + FIELD_ROWS, cols);
     over.fillStyle = CLEAR;
     over.fillRect(0, top, cols, FIELD_ROWS);
     drawFrame(over, 0, top, cols, FIELD_ROWS, this.hasAttribute('disabled') ? 2 : 1);
@@ -2182,7 +2368,8 @@ export class DotRadio extends DotField {
       });
       const label = document.createElement('label');
       label.style.top = `calc(var(--dot,3px)*${this.labelRows + index * 11})`;
-      label.append(input, Object.assign(document.createElement('span'), { className: 'unseen', textContent: text }));
+      input.setAttribute('aria-label', text);
+      label.append(input);
       fieldset.append(label);
       this.adopt(input);
       return { value, text, input };
@@ -2232,11 +2419,11 @@ export class DotRadio extends DotField {
 
 /**
  * <dot-slider>: a number picked by sliding. Attributes: name, label, min,
- * max, step, value, disabled. Inside is a real range input, so dragging and
+ * max, step, value, disabled, plain (no row for the label and the value). Inside is a real range input, so dragging and
  * the arrow keys work.
  */
 export class DotSlider extends DotField {
-  static observedAttributes = ['name', 'label', 'min', 'max', 'step', 'value', 'disabled'];
+  static observedAttributes = ['name', 'label', 'min', 'max', 'step', 'value', 'disabled', 'plain'];
 
   #input = Object.assign(document.createElement('input'), { type: 'range' });
 
@@ -2253,7 +2440,7 @@ export class DotSlider extends DotField {
     const input = this.#input;
     if (name === 'disabled') input.disabled = after !== null;
     else if (name === 'label') input.setAttribute('aria-label', after ?? '');
-    else if (name !== 'name') {
+    else if (name !== 'name' && name !== 'plain') {
       if (after === null) input.removeAttribute(name);
       else input.setAttribute(name, after);
       if (name === 'value') input.value = after ?? '';
@@ -2277,7 +2464,8 @@ export class DotSlider extends DotField {
   }
 
   layout() {
-    this.style.height = `${(LABEL_ROWS + 11) * this.pitch}px`;
+    // `plain` leaves out the row with the label and the value.
+    this.style.height = `${((this.hasAttribute('plain') ? 0 : LABEL_ROWS) + 11) * this.pitch}px`;
   }
 
   paintDots({ over, cols }) {
@@ -2285,11 +2473,14 @@ export class DotSlider extends DotField {
     const min = number(input.min, 0);
     const max = number(input.max, 100);
     const share = max > min ? (Number(input.value) - min) / (max - min) : 0;
-    drawLine(over, this.label, 0, 0);
-    const value = String(input.value);
-    drawLine(over, value, cols - lineWidth(value), 0);
+    const plain = this.hasAttribute('plain');
+    if (!plain) {
+      drawLine(over, this.label, 0, 0);
+      const value = String(input.value);
+      drawLine(over, value, cols - lineWidth(value), 0);
+    }
 
-    const top = LABEL_ROWS;
+    const top = plain ? 0 : LABEL_ROWS;
     const step = this.hasAttribute('disabled') ? 2 : 1;
     const knob = Math.round((cols - 5) * Math.min(1, Math.max(0, share)));
     over.fillStyle = INK;
@@ -2313,14 +2504,25 @@ export class DotSlider extends DotField {
  * value, placeholder, rows (lines shown, default 4), required, disabled.
  */
 export class DotTextarea extends DotField {
-  static observedAttributes = ['name', 'label', 'value', 'placeholder', 'rows', 'required', 'disabled'];
+  static observedAttributes = [
+    'name',
+    'label',
+    'value',
+    'placeholder',
+    'rows',
+    'required',
+    'disabled',
+    'minlength',
+    'maxlength',
+    'error',
+  ];
 
   #area = document.createElement('textarea');
 
   constructor() {
     super();
     this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
-      `<style>${FIELD_STYLE}textarea{position:absolute;left:0;bottom:0;width:100%;box-sizing:border-box;` +
+      `<style>${FIELD_STYLE}textarea{position:absolute;left:0;width:100%;box-sizing:border-box;` +
       'margin:0;padding:0;border:0;resize:none;opacity:0;font-size:16px}</style>';
     this.shadowRoot.append(this.#area);
     this.adopt(this.#area);
@@ -2332,6 +2534,10 @@ export class DotTextarea extends DotField {
     else if (name === 'label') area.setAttribute('aria-label', after ?? '');
     else if (name === 'required' || name === 'disabled') area[name] = after !== null;
     else if (name === 'placeholder') area.placeholder = after ?? '';
+    else if (name === 'minlength' || name === 'maxlength') {
+      if (after === null) area.removeAttribute(name);
+      else area.setAttribute(name, after);
+    }
     this.sync();
     super.attributeChangedCallback();
   }
@@ -2357,14 +2563,16 @@ export class DotTextarea extends DotField {
   layout() {
     const box = this.#lines * LINE_ADVANCE + 5;
     this.#area.style.height = `${box * this.pitch}px`;
-    this.style.height = `${(box + this.labelRows) * this.pitch}px`;
+    this.#area.style.top = `calc(var(--dot,3px)*${this.labelRows})`;
+    this.style.height = `${(box + this.labelRows + this.errorRows) * this.pitch}px`;
   }
 
-  paintDots({ over, cols, rows, now }) {
+  paintDots({ over, cols, now }) {
     const shown = this.#lines;
     const top = this.labelRows;
-    const box = rows - top;
+    const box = shown * LINE_ADVANCE + 5;
     if (this.label) drawLine(over, this.label, 0, 0);
+    if (this.error) drawError(over, this.error, top + box, cols);
     over.fillStyle = CLEAR;
     over.fillRect(0, top, cols, box);
     drawFrame(over, 0, top, cols, box, this.hasAttribute('disabled') ? 2 : 1);
@@ -2438,6 +2646,8 @@ export const icons = {
   external:        ['..#####', '.....##', '....#.#', '#..#..#', '#.#....', '#.....#', '#####..'],
   download:        ['...#...', '...#...', '#..#..#', '.#.#.#.', '..###..', '...#...', '#######'],
   clock:           ['.#####.', '#..#..#', '#..#..#', '#..##.#', '#.....#', '#.....#', '.#####.'],
+  sound:           ['...#...', '..##.#.', '####..#', '####..#', '####..#', '..##.#.', '...#...'],
+  mute:            ['...#...', '..##...', '#####.#', '####.#.', '#####.#', '..##...', '...#...'],
 };
 
 const ICON = 7;
@@ -2704,7 +2914,7 @@ export class DotFooter extends DotPart {
  * you put inside. Attributes: src, alt, ratio, heading.
  */
 export class DotCard extends DotPart {
-  static observedAttributes = ['src', 'alt', 'ratio', 'heading'];
+  static observedAttributes = ['src', 'alt', 'ratio', 'heading', 'mode', 'color-mode', 'threshold'];
 
   constructor() {
     super();
@@ -2973,7 +3183,7 @@ export class DotTicker extends DotPart {
  * Attributes: src, alt, name (for the initials), size (dots across, default 24).
  */
 export class DotAvatar extends DotImage {
-  static observedAttributes = ['src', 'alt', 'name', 'size'];
+  static observedAttributes = ['src', 'alt', 'name', 'size', 'mode', 'color-mode', 'threshold'];
 
   constructor() {
     super();
@@ -3336,6 +3546,7 @@ export class DotCarousel extends DotPart {
   connectedCallback() {
     this.setAttribute('role', 'group');
     this.setAttribute('aria-roledescription', 'carousel');
+    if (!this.hasAttribute('aria-label')) this.setAttribute('aria-label', 'Slides');
     super.connectedCallback();
     this.#watch = new MutationObserver(() => this.refresh());
     this.#watch.observe(this, { childList: true });
@@ -3505,6 +3716,346 @@ export class DotMenu extends DotPart {
   }
 }
 
+// ---- the last of the components ------------------------------------------------------
+
+/**
+ * <dot-split>: two children side by side, the first a narrow side column
+ * and the second the main one; they stack when there is no room.
+ * Attributes: side and main (dots each wants, default 70 and 120), gap.
+ */
+export class DotSplit extends HTMLElementBase {
+  static observedAttributes = ['side', 'main', 'gap'];
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<style>:host{display:flex;flex-wrap:wrap;align-items:flex-start;' +
+      `gap:calc(var(--dot,3px)*var(--gap,10));${SPACE_BELOW}}${HOST}` +
+      '::slotted(*){margin:0!important;min-width:0}' +
+      '::slotted(:first-child){flex:1 1 calc(var(--dot,3px)*var(--side,70))}' +
+      '::slotted(:last-child){flex:999 1 calc(var(--dot,3px)*var(--main,120))}</style><slot></slot>';
+  }
+
+  attributeChangedCallback(name, before, after) {
+    const value = number(after, null);
+    if (value === null) this.style.removeProperty(`--${name}`);
+    else this.style.setProperty(`--${name}`, value);
+  }
+}
+
+/**
+ * <dot-file>: a field for choosing a file. Attributes: name, label, accept,
+ * multiple, disabled. `files` is what was chosen; `value` is their names.
+ */
+export class DotFile extends DotField {
+  static observedAttributes = ['name', 'label', 'accept', 'multiple', 'disabled', 'required', 'error'];
+
+  #input = Object.assign(document.createElement('input'), { type: 'file' });
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
+      `<style>${FIELD_STYLE}input{position:absolute;left:0;width:100%;margin:0;` +
+      `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;cursor:pointer;font-size:16px}</style>`;
+    this.shadowRoot.append(this.#input);
+    this.adopt(this.#input);
+  }
+
+  attributeChangedCallback(name, before, after) {
+    const input = this.#input;
+    if (name === 'label') input.setAttribute('aria-label', after ?? '');
+    else if (name === 'multiple' || name === 'disabled' || name === 'required') input[name] = after !== null;
+    else if (name === 'accept') input.accept = after ?? '';
+    super.attributeChangedCallback();
+  }
+
+  /** The files chosen. */
+  get files() {
+    return [...this.#input.files];
+  }
+
+  /** Their names, with commas between. */
+  get value() {
+    return this.files.map((file) => file.name).join(', ');
+  }
+
+  get control() {
+    return this.#input;
+  }
+
+  /** What a form is sent: the files themselves, not their names. */
+  get formValue() {
+    const files = this.files;
+    if (files.length < 2) return files[0] ?? null;
+    const data = new FormData();
+    for (const file of files) data.append(this.name, file);
+    return data;
+  }
+
+  layout() {
+    this.#input.style.top = `calc(var(--dot,3px)*${this.labelRows})`;
+    this.style.height = `${(FIELD_ROWS + this.labelRows + this.errorRows) * this.pitch}px`;
+  }
+
+  paintDots({ over, cols }) {
+    const top = this.labelRows;
+    if (this.label) drawLine(over, this.label, 0, 0);
+    over.fillStyle = CLEAR;
+    over.fillRect(0, top, cols, FIELD_ROWS);
+    drawFrame(over, 0, top, cols, FIELD_ROWS, 2); // a dotted edge: something is put in
+    over.fillStyle = INK;
+    if (this.focused) over.fillRect(1, top + FIELD_ROWS - 2, cols - 2, 1);
+    drawIcon(over, 'arrow-up', 4, top + 4);
+    const room = Math.max(1, Math.floor((cols - 18) / GLYPH_ADVANCE));
+    const names = printable(this.value);
+    if (names) drawLine(over, names.slice(0, room), 14, top + 4);
+    else drawLine(over, (this.hasAttribute('multiple') ? 'Choose files' : 'Choose a file').slice(0, room), 14, top + 4, 1, 0.45);
+    if (this.error) drawError(over, this.error, top + FIELD_ROWS, cols);
+  }
+}
+
+/**
+ * <dot-video>: a video with its controls: play, a bar to move through it,
+ * the time, and sound. Attributes: src, alt, ratio, fit, autoplay, loop,
+ * mode and color-mode (as on <dot-image>).
+ */
+export class DotVideo extends HTMLElementBase {
+  static observedAttributes = ['src', 'alt', 'ratio', 'fit', 'mode', 'color-mode', 'threshold', 'autoplay', 'loop'];
+
+  #media = null;
+  #seeking = false;
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      `<style>:host{display:block;${SPACE_BELOW}}${HOST}dot-image{margin:0}` +
+      '.bar{display:flex;align-items:center;gap:calc(var(--dot,3px)*4);margin-top:calc(var(--dot,3px)*3)}' +
+      '.bar>*{flex:none;margin:0}.seek{flex:1;max-width:none}.time{width:calc(var(--dot,3px)*65)}</style>' +
+      '<dot-image manual></dot-image><div class="bar">' +
+      '<dot-button class="play" icon="play" label="Play"></dot-button>' +
+      '<dot-slider class="seek" plain label="Position" min="0" max="1000" value="0"></dot-slider>' +
+      '<dot-text class="time">0:00 / 0:00</dot-text>' +
+      '<dot-button class="sound" icon="sound" label="Mute"></dot-button></div>';
+    const $ = (name) => this.shadowRoot.querySelector(name);
+    $('.play').addEventListener('click', () => {
+      if (!this.#media) return;
+      if (this.#media.paused) this.#media.play().catch(() => {});
+      else this.#media.pause();
+    });
+    $('.sound').addEventListener('click', () => {
+      if (this.#media) this.#media.muted = !this.#media.muted;
+    });
+    const seek = $('.seek');
+    seek.addEventListener('input', () => {
+      if (!Number.isFinite(this.#media?.duration)) return;
+      this.#seeking = true;
+      this.#media.currentTime = (Number(seek.value) / 1000) * this.#media.duration;
+    });
+    seek.addEventListener('change', () => (this.#seeking = false));
+  }
+
+  connectedCallback() {
+    queueMicrotask(() => this.#bind()); // once the picture inside has made its video
+  }
+
+  attributeChangedCallback(name, before, after) {
+    const image = this.shadowRoot.querySelector('dot-image');
+    if (name === 'autoplay' || name === 'loop') {
+      this.#settings();
+      return;
+    }
+    if (after === null) image.removeAttribute(name);
+    else image.setAttribute(name, after);
+    if (name === 'src') queueMicrotask(() => this.#bind());
+  }
+
+  /** The real <video> inside. */
+  get media() {
+    return this.#media;
+  }
+
+  #settings() {
+    const media = this.#media;
+    if (!media) return;
+    media.loop = this.hasAttribute('loop');
+    if (this.hasAttribute('autoplay') && media.paused) {
+      media.muted = true; // browsers only start a video by itself when it is silent
+      media.play().catch(() => {});
+    }
+  }
+
+  #bind() {
+    const media = this.shadowRoot.querySelector('dot-image').media;
+    if (!media || media === this.#media || media.tagName !== 'VIDEO') return;
+    this.#media = media;
+    for (const type of ['play', 'pause', 'timeupdate', 'durationchange', 'volumechange', 'ended']) {
+      media.addEventListener(type, () => this.#show());
+    }
+    // A recording made in a browser does not say how long it is until it has
+    // been read to the end: jump there once to find out, then come back.
+    const measure = () => {
+      if (media.duration !== Infinity) return;
+      const back = () => {
+        if (media.duration === Infinity) return;
+        media.removeEventListener('durationchange', back);
+        media.currentTime = 0;
+      };
+      media.addEventListener('durationchange', back);
+      media.currentTime = 1e9;
+    };
+    if (media.readyState >= 1) measure();
+    else media.addEventListener('loadedmetadata', measure, { once: true });
+    this.#settings();
+    this.#show();
+  }
+
+  #show() {
+    const media = this.#media;
+    const $ = (name) => this.shadowRoot.querySelector(name);
+    const clock = (seconds) => {
+      const whole = Math.max(0, Math.floor(seconds || 0));
+      return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+    };
+    $('.play').setAttribute('icon', media.paused ? 'play' : 'pause');
+    $('.play').setAttribute('label', media.paused ? 'Play' : 'Pause');
+    $('.sound').setAttribute('icon', media.muted ? 'mute' : 'sound');
+    $('.sound').setAttribute('label', media.muted ? 'Unmute' : 'Mute');
+    const length = Number.isFinite(media.duration) ? media.duration : 0;
+    const time = `${clock(Math.min(media.currentTime, length || media.currentTime))} / ${clock(length)}`;
+    if ($('.time').textContent !== time) $('.time').textContent = time;
+    if (!this.#seeking && length) {
+      $('.seek').value = Math.round((media.currentTime / media.duration) * 1000);
+    }
+  }
+}
+
+/**
+ * <dot-visualiser>: sound as a row of bars that rise and fall with it.
+ * Attributes: src (a sound file, played by its own button), for (the id of
+ * an <audio> or <video> to follow instead), bars (how many, default 32).
+ * The sound must be on the same site, or served with CORS headers.
+ */
+export class DotVisualiser extends DotPart {
+  static observedAttributes = ['src', 'for', 'bars'];
+
+  #audio = null;
+  #context = null;
+  #analyser = null;
+  #levels = null;
+  #wired = new WeakSet();
+  #button = null;
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      `<style>:host{display:block;position:relative;height:calc(var(--dot,3px)*40);${SPACE_BELOW}}${HOST}` +
+      'button{position:absolute;left:0;top:0;width:calc(var(--dot,3px)*15);height:calc(var(--dot,3px)*15);' +
+      'margin:0;padding:0;border:0;opacity:0;cursor:pointer}button[hidden]{display:none}</style>' +
+      '<button type="button" aria-label="Play"></button>';
+    this.#button = this.shadowRoot.querySelector('button');
+    this.#button.addEventListener('click', () => this.toggle());
+    for (const type of ['focus', 'blur']) this.#button.addEventListener(type, () => this.page?.invalidate());
+  }
+
+  connectedCallback() {
+    this.setAttribute('role', 'group');
+    if (!this.hasAttribute('aria-label')) this.setAttribute('aria-label', 'Sound');
+    super.connectedCallback();
+    this.#source();
+  }
+
+  attributeChangedCallback(name) {
+    if (name !== 'bars' && this.page) this.#source();
+    super.attributeChangedCallback();
+  }
+
+  /** The <audio> or <video> being followed. */
+  get media() {
+    return this.#audio;
+  }
+
+  #source() {
+    const other = this.getAttribute('for');
+    this.#button.hidden = Boolean(other);
+    let media = other ? this.getRootNode().getElementById?.(other) : null;
+    if (!other) {
+      media = this.shadowRoot.querySelector('audio') ?? this.shadowRoot.appendChild(new Audio());
+      media.crossOrigin = 'anonymous';
+      const src = this.getAttribute('src') ?? '';
+      if (media.getAttribute('src') !== src) media.setAttribute('src', src);
+    }
+    if (media === this.#audio) return;
+    this.#audio = media;
+    if (!media) return;
+    for (const type of ['play', 'pause', 'ended']) {
+      media.addEventListener(type, () => {
+        if (type === 'play') this.#listen();
+        this.#button.setAttribute('aria-label', media.paused ? 'Play' : 'Pause');
+        this.page?.invalidate();
+      });
+    }
+  }
+
+  /** Start reading the sound's levels; a browser allows it once sound plays. */
+  #listen() {
+    const media = this.#audio;
+    if (!media || this.#wired.has(media)) return;
+    const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+    if (!Context) return;
+    try {
+      this.#context ??= new Context();
+      this.#analyser = this.#context.createAnalyser();
+      this.#analyser.fftSize = 1024;
+      this.#analyser.smoothingTimeConstant = 0.75;
+      const from = this.#context.createMediaElementSource(media);
+      from.connect(this.#analyser);
+      this.#analyser.connect(this.#context.destination);
+      this.#levels = new Uint8Array(this.#analyser.frequencyBinCount);
+      this.#wired.add(media);
+    } catch {
+      this.#analyser = null; // the sound still plays; there is just nothing to draw
+    }
+    this.#context?.resume?.();
+  }
+
+  /** Play or pause its own sound. */
+  toggle() {
+    const media = this.#audio;
+    if (!media) return;
+    if (media.paused) media.play().catch(() => {});
+    else media.pause();
+  }
+
+  paintDots({ over, cols, rows }) {
+    const media = this.#audio;
+    const own = !this.#button.hidden;
+    const left = own ? 19 : 0;
+    if (own) {
+      drawFrame(over, 0, 0, 15, 15, this.#button.matches(':focus-visible') ? 2 : 1);
+      over.fillStyle = INK;
+      drawIcon(over, media && !media.paused ? 'pause' : 'play', 4, 4);
+    }
+    const count = Math.max(4, Math.round(number(this.getAttribute('bars'), 32)));
+    const slot = (cols - left) / count;
+    const width = Math.max(1, Math.floor(slot * 0.7));
+    const playing = this.animated && this.#analyser;
+    if (playing) this.#analyser.getByteFrequencyData(this.#levels);
+    over.fillStyle = INK;
+    for (let n = 0; n < count; n++) {
+      // Low notes are close together and high ones far apart, so the bars
+      // step up the range slowly at first; the top half is left out.
+      const at = Math.floor(Math.pow((n + 0.5) / count, 1.8) * this.#levels?.length * 0.45) || 0;
+      const level = playing ? this.#levels[at] / 255 : 0;
+      const tall = Math.max(1, Math.round(level * rows));
+      over.fillRect(Math.round(left + n * slot), rows - tall, width, tall);
+    }
+  }
+
+  get animated() {
+    return Boolean(this.#audio) && !this.#audio.paused && !this.#audio.ended;
+  }
+}
+
 if (globalThis.customElements) {
   for (const [name, element] of [
     ['dot-page', DotPage], // first, so that it is ready when its parts join
@@ -3551,6 +4102,10 @@ if (globalThis.customElements) {
     ['dot-pagination', DotPagination],
     ['dot-carousel', DotCarousel],
     ['dot-menu', DotMenu],
+    ['dot-split', DotSplit],
+    ['dot-file', DotFile],
+    ['dot-video', DotVideo],
+    ['dot-visualiser', DotVisualiser],
   ]) {
     if (!customElements.get(name)) customElements.define(name, element);
   }

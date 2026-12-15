@@ -19,6 +19,8 @@ export interface DotArea {
   rows: number;
   now: number;
   pitch: number;
+  /** Whether the page is being drawn in colour. */
+  colour: boolean;
   /** Where another box (something inside the component) is, in its dots. */
   place(box: DOMRect): { x: number; y: number; cols: number; rows: number };
 }
@@ -57,7 +59,7 @@ export class DotPart extends HTMLElement {
   dotBox?(): DOMRect | null;
 }
 
-/** <dot-text>. Attributes: scale, align, speed, cursor, backdrop, margin. */
+/** <dot-text>. Attributes: scale, weight, align, speed, cursor, backdrop, margin. */
 export class DotText extends DotPart {
   readonly defaultScale: number;
   readonly source: TextSource;
@@ -66,8 +68,11 @@ export class DotText extends DotPart {
 export class DotHeading extends DotText {
   readonly level: number;
 }
-/** <dot-image>. Attributes: src, alt, ratio, fit. */
-export class DotImage extends DotPart {}
+/** <dot-image>. Attributes: src, alt, ratio, fit, mode, color-mode, threshold. */
+export class DotImage extends DotPart {
+  readonly media: HTMLImageElement | HTMLVideoElement | null;
+  readonly wantsColour: boolean;
+}
 /** <dot-button>. Attributes: href, target, scale, current, disabled, icon, label. */
 export class DotButton extends DotPart {
   readonly control: HTMLAnchorElement | HTMLButtonElement | null;
@@ -89,8 +94,15 @@ export class DotQuote extends DotText {}
 export class DotList extends DotPart {}
 /** <dot-badge>. A short label on a solid block. */
 export class DotBadge extends DotPart {}
-/** <dot-input>. Attributes: name, value, label, placeholder, type, required, disabled. */
+/**
+ * <dot-input>. Attributes: name, value, label, placeholder, type, required,
+ * pattern, min, max, minlength, maxlength, disabled, error.
+ */
 export class DotInput extends DotPart {
+  /** What is wrong with the value, if anything. */
+  readonly error: string;
+  /** Show any mistake now, and say whether the value is good. */
+  check(): boolean;
   value: string;
   readonly name: string;
   readonly control: HTMLInputElement;
@@ -122,6 +134,11 @@ export class DotTabs extends DotPart {
 }
 /** The base of the fields: a label, a real control, a place in forms. */
 export class DotField extends DotPart {
+  /** What is wrong with the value, if anything. */
+  readonly error: string;
+  /** Show any mistake now, and say whether the value is good. */
+  check(): boolean;
+  touched: boolean;
   focused: boolean;
   readonly name: string;
   readonly label: string;
@@ -208,6 +225,24 @@ export class DotCarousel extends DotPart {
 /** <dot-menu>. Attributes: label, open. <dot-button> children. */
 export class DotMenu extends DotPart {}
 
+/** <dot-split>. Attributes: side, main (dots each column wants), gap. */
+export class DotSplit extends HTMLElement {}
+/** <dot-file>. Attributes: name, label, accept, multiple, required, disabled. */
+export class DotFile extends DotField {
+  readonly files: File[];
+  readonly value: string;
+  readonly control: HTMLInputElement;
+}
+/** <dot-video>. Attributes: src, alt, ratio, fit, autoplay, loop, mode, color-mode. */
+export class DotVideo extends HTMLElement {
+  readonly media: HTMLVideoElement | null;
+}
+/** <dot-visualiser>. Attributes: src, for, bars. */
+export class DotVisualiser extends DotPart {
+  readonly media: HTMLMediaElement | null;
+  toggle(): void;
+}
+
 declare global {
   interface HTMLElementTagNameMap {
     'dot-page': DotPage;
@@ -254,5 +289,9 @@ declare global {
     'dot-pagination': DotPagination;
     'dot-carousel': DotCarousel;
     'dot-menu': DotMenu;
+    'dot-split': DotSplit;
+    'dot-file': DotFile;
+    'dot-video': DotVideo;
+    'dot-visualiser': DotVisualiser;
   }
 }

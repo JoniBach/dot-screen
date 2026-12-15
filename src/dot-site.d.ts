@@ -48,7 +48,7 @@ export interface SiteJson {
 
 export interface ActionDetail {
   name: string;
-  block: Block;
+  /** The button (or pagination) that asked. */
   element: HTMLElement;
   /** What the named fields on the page hold: text for an input, true or false for a check. */
   values: Record<string, string | boolean>;
@@ -59,8 +59,16 @@ export interface Site {
   readonly element: DotPage;
   readonly page: string;
   readonly pages: string[];
+  /** The <section> of the page showing. */
+  readonly view: HTMLElement | null;
   go(name: string, options?: { scroll?: boolean }): Site;
-  update(json: SiteJson): Site;
+  /** Only on a site built by dotSite(), not on one brought to life by hydrate(). */
+  update?(json: SiteJson): Site;
+  /**
+   * The whole site as the text of one HTML file, with every page's words in
+   * it. `scripts` is the folder dot-site.js is loaded from.
+   */
+  toHTML(options?: { scripts?: string; lang?: string }): string;
   destroy(): void;
 }
 
@@ -75,6 +83,12 @@ export interface BlockTools {
 export function dotSite(
   target: Element,
   json: SiteJson,
+  options?: { onAction?: (detail: ActionDetail) => void; hash?: boolean },
+): Site;
+
+/** Bring to life a site already in the page as HTML, as written by toHTML(). */
+export function hydrate(
+  root: DotPage,
   options?: { onAction?: (detail: ActionDetail) => void; hash?: boolean },
 ): Site;
 

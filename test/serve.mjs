@@ -19,6 +19,8 @@ const types = {
   '.webp': 'image/webp',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
 };
 
 export function serve(port = 8080, host = '127.0.0.1') {
@@ -29,10 +31,26 @@ export function serve(port = 8080, host = '127.0.0.1') {
       const file = normalize(join(root, path));
       if (file !== root && !file.startsWith(root + sep)) throw new Error('outside root');
       const body = await readFile(file);
-      response.writeHead(200, {
+      const headers = {
         'content-type': types[extname(file)] || 'application/octet-stream',
         'cache-control': 'no-store',
-      });
+        'accept-ranges': 'bytes',
+      };
+      // A browser asks for parts of a video or a sound, to move about in it.
+      const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+      if (range && (range[1] || range[2])) {
+        const last = body.length - 1;
+        const from = range[1] ? Number(range[1]) : Math.max(0, body.length - Number(range[2]));
+        const to = range[1] && range[2] ? Math.min(Number(range[2]), last) : last;
+        if (from > to || from > last) {
+          response.writeHead(416, { 'content-range': `bytes */${body.length}` }).end();
+          return;
+        }
+        response.writeHead(206, { ...headers, 'content-range': `bytes ${from}-${to}/${body.length}` });
+        response.end(body.subarray(from, to + 1));
+        return;
+      }
+      response.writeHead(200, headers);
       response.end(body);
     } catch {
       response.writeHead(404).end('Not found');

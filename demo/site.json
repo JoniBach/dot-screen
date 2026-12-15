@@ -67,6 +67,55 @@
         "ratio": "16/9"
       },
       {
+        "type": "text",
+        "text": "Each picture can have its own colour and shading:"
+      },
+      {
+        "type": "grid",
+        "min": 60,
+        "blocks": [
+          {
+            "type": "card",
+            "src": "assets/loch.svg",
+            "alt": "The loch in colour",
+            "ratio": "3/2",
+            "blocks": [
+              {
+                "type": "text",
+                "text": "In colour, as the page is set."
+              }
+            ]
+          },
+          {
+            "type": "card",
+            "src": "assets/loch.svg",
+            "alt": "The loch in one colour",
+            "ratio": "3/2",
+            "colorMode": "mono",
+            "blocks": [
+              {
+                "type": "text",
+                "text": "The same picture in one colour."
+              }
+            ]
+          },
+          {
+            "type": "card",
+            "src": "assets/loch.svg",
+            "alt": "The loch dithered",
+            "ratio": "3/2",
+            "colorMode": "mono",
+            "mode": "dither",
+            "blocks": [
+              {
+                "type": "text",
+                "text": "And dithered: each dot on or off."
+              }
+            ]
+          }
+        ]
+      },
+      {
         "type": "row",
         "blocks": [
           {
@@ -717,20 +766,28 @@
       },
       {
         "type": "text",
-        "text": "These are real fields. Type in them, tab between them, and paste: the dots follow."
+        "text": "These are real fields. Type in them, tab between them, and paste: the dots follow. Send checks them first: a name and an email are needed."
       },
       {
         "type": "input",
         "name": "name",
         "label": "Your name",
-        "placeholder": "Type here"
+        "placeholder": "Type here",
+        "required": true
       },
       {
         "type": "input",
         "name": "email",
         "label": "Email",
         "kind": "email",
-        "placeholder": "you@example.com"
+        "placeholder": "you@example.com",
+        "required": true
+      },
+      {
+        "type": "input",
+        "name": "day",
+        "label": "Day",
+        "kind": "date"
       },
       {
         "type": "select",
@@ -771,6 +828,12 @@
         "rows": 3
       },
       {
+        "type": "file",
+        "name": "ticket",
+        "label": "A photo for your ticket",
+        "accept": "image/*"
+      },
+      {
         "type": "check",
         "name": "news",
         "text": "Send me the newsletter",
@@ -785,7 +848,8 @@
       {
         "type": "button",
         "text": "Send",
-        "action": "send"
+        "action": "send",
+        "validate": true
       },
       {
         "type": "panel",
@@ -897,6 +961,40 @@
       {
         "type": "heading",
         "level": 2,
+        "text": "Film and sound"
+      },
+      {
+        "type": "split",
+        "side": [
+          {
+            "type": "text",
+            "text": "A video with its own controls: play, a bar to move through it, the time, and sound."
+          },
+          {
+            "type": "text",
+            "text": "Beside it, a side column that drops below on a narrow screen."
+          }
+        ],
+        "main": [
+          {
+            "type": "video",
+            "src": "assets/boat.webm",
+            "alt": "A boat crossing the loch",
+            "loop": true
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "Press play, and the bars follow the sound:"
+      },
+      {
+        "type": "visualiser",
+        "src": "assets/tune.wav"
+      },
+      {
+        "type": "heading",
+        "level": 2,
         "text": "People and time"
       },
       {
@@ -994,6 +1092,12 @@
     {
       "type": "text",
       "text": "Made of dots with [dot-screen](https://github.com/JoniBach/dot-screen). This footer is on every page."
+    },
+    {
+      "type": "button",
+      "text": "Save this site as one HTML file",
+      "icon": "download",
+      "action": "export"
     }
   ]
 }

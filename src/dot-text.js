@@ -65,6 +65,7 @@ const BOX = 127;
 const DEFAULTS = {
   text: '',
   scale: 1, // dots per font pixel: 1 is the smallest, densest text
+  weight: 'normal', // 'bold' thickens the strokes, at scale 2 and above
   speed: 0, // characters printed per second; 0 shows the text at once
   align: 'left', // 'left' | 'center' | 'right'
   valign: 'top', // 'top' | 'middle' | 'bottom'
@@ -205,6 +206,8 @@ export function textSource(options = {}) {
     const data = new Uint32Array(image.data.buffer);
     if (!over) data.fill(CLEAR);
     const size = o.scale;
+    // Bold: each stroke is half as wide again, into the gap beside it.
+    const extra = o.weight === 'bold' && size >= 2 ? Math.max(1, Math.floor(size / 2)) : 0;
     const wanted = o.margin === null || o.margin === '' ? NaN : Number(o.margin);
     const margin = Number.isFinite(wanted) ? Math.max(0, Math.round(wanted)) : size + 1;
     const inked = over && o.backdrop === 'outline' ? [] : null;
@@ -250,7 +253,7 @@ export function textSource(options = {}) {
         for (let gx = 0; gx < GLYPH_WIDTH; gx++) {
           const bits = FONT[glyph + gx];
           for (let gy = 0; bits >> gy; gy++) {
-            if ((bits >> gy) & 1) block(x + gx * size, y0 + gy * size, size, size, INK);
+            if ((bits >> gy) & 1) block(x + gx * size, y0 + gy * size, size + extra, size, INK);
           }
         }
       }

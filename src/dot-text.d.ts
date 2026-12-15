@@ -4,6 +4,8 @@ export interface TextSourceOptions {
   scale?: number;
   /** Characters printed per second; 0 shows the text at once. Default 0. */
   speed?: number;
+  /** 'bold' thickens the strokes, at scale 2 and above. Default 'normal'. */
+  weight?: 'normal' | 'bold';
   align?: 'left' | 'center' | 'right';
   valign?: 'top' | 'middle' | 'bottom';
   /**

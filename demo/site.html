@@ -41,15 +41,26 @@
         }
         if (event.detail.name === 'send') {
           // A button's action comes with what the fields on the page hold.
-          const { name, email, sailing, deck, seats, notes, news, dark } = event.detail.values;
+          const { name, email, day, sailing, deck, seats, notes, ticket, news, dark } = event.detail.values;
           const text =
-            `Sent: ${name || 'no name'}, ${email || 'no email'}; ${sailing} sailing, ${deck.toLowerCase()}, ` +
+            `Sent: ${name}, ${email}; ${day || 'no day'}, ${sailing} sailing, ${deck.toLowerCase()}, ` +
+            `photo ${ticket || 'none'}, ` +
             `${seats} seats; notes: ${notes || 'none'}; newsletter ${news ? 'yes' : 'no'}, switch ${dark ? 'on' : 'off'}.`;
           site.element.querySelector('#sent-text').textContent = text;
           site.element.querySelector('#sent').hidden = false;
         }
         if (event.detail.name === 'page') {
           site.element.querySelector('#page-note').textContent = `Page ${event.detail.values.page} of 12.`;
+        }
+        if (event.detail.name === 'export') {
+          // The whole site as one file that needs no JSON: its words are in
+          // the HTML, and the same scripts draw it in dots.
+          const html = site.toHTML({ scripts: new URL('../src/', location.href).href });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+          link.download = 'dot-site.html';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
         }
         if (event.detail.name === 'transition') {
           // How long each dot takes to change: off, soft, or a long smear.
