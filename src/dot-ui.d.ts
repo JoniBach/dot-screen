@@ -100,6 +100,45 @@ export class DotDetails extends DotPart {
 /** <dot-chart>. Attributes: values, labels, type (bars or line), alt, ratio. */
 export class DotChart extends DotPart {}
 
+/** <dot-table>. Put a real <table> inside. */
+export class DotTable extends DotPart {}
+/** <dot-tab label="…">: one panel of a <dot-tabs>. */
+export class DotTab extends HTMLElement {}
+/** <dot-tabs>. Attributes: selected. Sends `change`. */
+export class DotTabs extends DotPart {
+  readonly tabs: DotTab[];
+  readonly selected: number;
+  select(index: number): void;
+}
+/** The base of the fields: a label, a real control, a place in forms. */
+export class DotField extends DotPart {
+  focused: boolean;
+  readonly name: string;
+  readonly label: string;
+  readonly labelRows: number;
+  adopt(control: HTMLElement): void;
+  sync(): void;
+}
+/** <dot-select>. Attributes: name, label, value, disabled. <option> children. */
+export class DotSelect extends DotField {
+  value: string;
+  readonly control: HTMLSelectElement;
+}
+/** <dot-radio>. Attributes: name, label, value, disabled. <option> children. */
+export class DotRadio extends DotField {
+  value: string;
+}
+/** <dot-slider>. Attributes: name, label, min, max, step, value, disabled. */
+export class DotSlider extends DotField {
+  value: string;
+  readonly control: HTMLInputElement;
+}
+/** <dot-textarea>. Attributes: name, label, value, placeholder, rows, required, disabled. */
+export class DotTextarea extends DotField {
+  value: string;
+  readonly control: HTMLTextAreaElement;
+}
+
 declare global {
   interface HTMLElementTagNameMap {
     'dot-page': DotPage;
@@ -120,5 +159,12 @@ declare global {
     'dot-progress': DotProgress;
     'dot-details': DotDetails;
     'dot-chart': DotChart;
+    'dot-table': DotTable;
+    'dot-tab': DotTab;
+    'dot-tabs': DotTabs;
+    'dot-select': DotSelect;
+    'dot-radio': DotRadio;
+    'dot-slider': DotSlider;
+    'dot-textarea': DotTextarea;
   }
 }

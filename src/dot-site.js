@@ -91,17 +91,58 @@ function settings(element, block, names) {
   return element;
 }
 
+/**
+ * Put text in an element, turning [words](address) into a link and *words*
+ * into emphasis. Everything else stays plain text: nothing is read as HTML.
+ */
+function inline(element, text, path) {
+  const pattern = /\[([^\]\n]+)\]\(([^)\s]+)\)|\*([^*\n]+)\*/g;
+  let from = 0;
+  for (const match of text.matchAll(pattern)) {
+    element.append(text.slice(from, match.index));
+    if (match[1] !== undefined) {
+      const link = document.createElement('a');
+      link.href = safeUrl(match[2], SAFE_LINKS, path, 'link');
+      link.textContent = match[1];
+      element.append(link);
+    } else {
+      element.append(Object.assign(document.createElement('strong'), { textContent: match[3] }));
+    }
+    from = match.index + match[0].length;
+  }
+  element.append(text.slice(from));
+  return element;
+}
+
+/** The fields a block of choices needs: a list of texts, or of { value, text }. */
+function choices(element, block, path) {
+  if (!Array.isArray(block.options) || !block.options.length) {
+    throw new SiteError(path, '"options" must be a list');
+  }
+  block.options.forEach((option, index) => {
+    const given = typeof option === 'object' && option !== null ? option : { text: option };
+    if (typeof given.text !== 'string' && typeof given.text !== 'number') {
+      throw new SiteError(`${path}.options[${index}]`, 'must be a text, or { "value", "text" }');
+    }
+    const made = document.createElement('option');
+    made.textContent = String(given.text);
+    if (given.value !== undefined) made.value = String(given.value);
+    element.append(made);
+  });
+  return element;
+}
+
 // ---- the built-in blocks --------------------------------------------------------
 
 defineBlock('heading', (block, { path }) => {
   const element = document.createElement('dot-heading');
-  element.textContent = need(block, 'text', 'string', path);
+  inline(element, need(block, 'text', 'string', path), path);
   return settings(element, block, ['level', 'scale', 'align', 'speed', 'cursor']);
 });
 
 defineBlock('text', (block, { path }) => {
   const element = document.createElement('dot-text');
-  element.textContent = need(block, 'text', 'string', path);
+  inline(element, need(block, 'text', 'string', path), path);
   return settings(element, block, ['scale', 'align', 'speed', 'cursor', 'backdrop', 'margin']);
 });
 
@@ -160,7 +201,7 @@ defineBlock('backdrop', (block, { path }) => {
 
 defineBlock('quote', (block, { path }) => {
   const element = document.createElement('dot-quote');
-  element.textContent = need(block, 'text', 'string', path);
+  inline(element, need(block, 'text', 'string', path), path);
   return settings(element, block, ['scale', 'speed', 'cursor']);
 });
 
@@ -223,6 +264,80 @@ defineBlock('chart', (block, { path }) => {
     element.setAttribute('labels', block.labels.map((label) => String(label).replace(/,/g, ' ')).join(','));
   }
   return settings(element, { ...block, type: block.kind }, ['type', 'alt', 'ratio']);
+});
+
+defineBlock('table', (block, { path }) => {
+  if (!Array.isArray(block.rows) || !block.rows.every(Array.isArray)) {
+    throw new SiteError(path, '"rows" must be a list of rows, each a list of cells');
+  }
+  const table = document.createElement('table');
+  const add = (cells, tag) => {
+    const row = table.insertRow();
+    for (const cell of cells) {
+      row.append(Object.assign(document.createElement(tag), { textContent: String(cell ?? '') }));
+    }
+  };
+  if (block.columns !== undefined) {
+    if (!Array.isArray(block.columns)) throw new SiteError(path, '"columns" must be a list of headings');
+    add(block.columns, 'th');
+  }
+  block.rows.forEach((row) => add(row, 'td'));
+  const element = document.createElement('dot-table');
+  element.append(table);
+  return element;
+});
+
+defineBlock('tabs', (block, { build, path }) => {
+  if (!Array.isArray(block.tabs) || !block.tabs.length) {
+    throw new SiteError(path, '"tabs" must be a list of { "label", "blocks" }');
+  }
+  const element = settings(document.createElement('dot-tabs'), block, ['selected']);
+  block.tabs.forEach((tab, index) => {
+    const at = `${path}.tabs[${index}]`;
+    const panel = document.createElement('dot-tab');
+    panel.setAttribute('label', need(tab ?? {}, 'label', 'string', at));
+    panel.append(build(tab.blocks ?? [], `${at}.blocks`));
+    element.append(panel);
+  });
+  return element;
+});
+
+defineBlock('select', (block, { path }) => {
+  need(block, 'name', 'string', path);
+  const element = choices(document.createElement('dot-select'), block, path);
+  return settings(element, block, ['name', 'label', 'value', 'disabled']);
+});
+
+defineBlock('radio', (block, { path }) => {
+  need(block, 'name', 'string', path);
+  const element = choices(document.createElement('dot-radio'), block, path);
+  return settings(element, block, ['name', 'label', 'value', 'disabled']);
+});
+
+defineBlock('slider', (block, { path }) => {
+  need(block, 'name', 'string', path);
+  return settings(document.createElement('dot-slider'), block, [
+    'name',
+    'label',
+    'min',
+    'max',
+    'step',
+    'value',
+    'disabled',
+  ]);
+});
+
+defineBlock('textarea', (block, { path }) => {
+  need(block, 'name', 'string', path);
+  return settings(document.createElement('dot-textarea'), block, [
+    'name',
+    'label',
+    'value',
+    'placeholder',
+    'rows',
+    'required',
+    'disabled',
+  ]);
 });
 
 // ---- the site -------------------------------------------------------------------
@@ -307,8 +422,9 @@ export function dotSite(target, json, options = {}) {
     if (block.action !== undefined) {
       // What the fields on the page hold now, by name.
       const values = {};
-      for (const field of root.querySelectorAll('dot-input[name], dot-check[name]')) {
-        values[field.name] = field.localName === 'dot-check' ? field.checked : field.value;
+      for (const field of root.querySelectorAll('[name]')) {
+        if (field.localName === 'dot-check') values[field.name] = field.checked;
+        else if (field.localName.startsWith('dot-') && 'value' in field) values[field.name] = field.value;
       }
       const detail = { name: block.action, block, element, values, site };
       root.dispatchEvent(new CustomEvent('dot-action', { detail, bubbles: true }));

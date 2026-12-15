@@ -416,11 +416,27 @@ with it.
 | `<dot-progress>` | `value`, `max` | a progress bar; with no value it shows work going on |
 | `<dot-details>` | `summary`, `open` | a heading that opens and closes what is under it |
 | `<dot-chart>` | `values`, `labels`, `type`, `alt`, `ratio` | a bar or line chart |
+| `<dot-table>` | | a table: put a real `<table>` inside; numbers line up on the right |
+| `<dot-tabs>`, `<dot-tab>` | `selected`; `label` on each tab | a strip of tabs, one panel shown at a time |
+| `<dot-select>` | `name`, `label`, `value`, `disabled` | a drop-down choice; put `<option>` elements inside |
+| `<dot-radio>` | `name`, `label`, `value`, `disabled` | one choice from a few, all shown; `<option>` elements inside |
+| `<dot-slider>` | `name`, `label`, `min`, `max`, `step`, `value`, `disabled` | a number picked by sliding |
+| `<dot-textarea>` | `name`, `label`, `value`, `placeholder`, `rows`, `required`, `disabled` | a text field of several lines |
 
-The form fields hold real `<input>` elements, so typing, pasting, a phone's
-keyboard and the tab key all work, and inside a `<form>` they are sent with it
-under their `name`. `input.value` and `check.checked` read and set them, and
-both send `change` events.
+Inside `<dot-text>`, `<dot-heading>` and `<dot-quote>`, an `<a href>` is a
+link: it is underlined, fills when pointed at or focused, and can be clicked or
+followed from the keyboard. `<b>`, `<strong>`, `<em>`, `<i>` and `<mark>` are
+emphasis, shown with dots and gaps swapped:
+
+```html
+<dot-text>Sailings are <strong>daily</strong>; see <a href="#/times">the times</a>.</dot-text>
+```
+
+The form fields hold the browser's real controls, so typing, pasting, a
+phone's keyboard, its own list for a select, dragging a slider and the tab and
+arrow keys all work, and inside a `<form>` they are sent with it under their
+`name`. `field.value` (and `check.checked`) read and set them, and they send
+`change` events.
 
 The themes are `led` (white on black), `paper` (ink on cream), `amber` and
 `terminal`; `color` and `paper` override their colours. `pitch-narrow` is the
@@ -484,6 +500,16 @@ Each block becomes one component, so JSON and HTML can do the same things.
 | `progress` | `value`, `max` |
 | `details` | `summary`, `blocks`, `open` |
 | `chart` | `values`, `labels`, `kind` (bars or line), `alt`, `ratio` |
+| `table` | `columns` (the headings), `rows` (a list of lists) |
+| `tabs` | `tabs`: a list of `{ label, blocks }`; `selected` |
+| `select` | `name`, `label`, `options`, `value`, `disabled` |
+| `radio` | `name`, `label`, `options`, `value`, `disabled` |
+| `slider` | `name`, `label`, `min`, `max`, `step`, `value`, `disabled` |
+| `textarea` | `name`, `label`, `value`, `placeholder`, `rows`, `required`, `disabled` |
+
+`options` is a list of texts, or of `{ "value", "text" }`. In the `text` of a
+heading, text or quote, `[words](address)` is a link and `*words*` is emphasis:
+`"See [the times](#/times), *daily*."`
 
 Any block can have an `id`, and `hidden: true` to start hidden.
 
@@ -544,12 +570,14 @@ defineBlock('clock', () => {
 
 - One `<dot-page>` to a document, and one shading mode and colour mode for
   the whole page.
-- Text inside a component is plain: a link is a `<dot-button>`, not a word in
-  a sentence.
+- Text can hold links and emphasis, but one size and one font: there is no
+  bold or italic lettering.
 - Pictures must be on the same site or served with CORS headers.
 - A page built from JSON is empty until the script runs, so search engines
   that do not run scripts see nothing.
-- Form fields so far are the one-line text field and the tick box.
+- In a text area, tapping places the caret by the hidden real text, which
+  wraps differently from the dots, so the caret can land a little off.
+- There is no date or file field, and no built-in validation messages.
 
 ## How it works
 

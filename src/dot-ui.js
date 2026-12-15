@@ -353,6 +353,9 @@ function tidy(text) {
  * <dot-text>: a block of text in the dot matrix font.
  * Attributes: scale (the largest size; it shrinks to fit narrow screens),
  * align, speed, cursor, backdrop, margin.
+ * Inside it, <a href> is a link (underlined; it fills when pointed at or
+ * focused) and <b>, <strong>, <em>, <i> and <mark> are emphasis (dots and
+ * gaps swapped). A blank line, or <br>, starts a new paragraph.
  */
 export class DotText extends DotPart {
   static observedAttributes = ['scale', 'align', 'speed', 'cursor', 'backdrop', 'margin', 'level'];
@@ -361,18 +364,41 @@ export class DotText extends DotPart {
   #watch = null;
   #cols = 0;
   #rows = 0;
+  #scale = 1;
+  #text = '';
+  #lines = []; // [start, end) of each line in #text
+  #links = []; // { start, end, element } for each <a> inside
+  #marks = []; // { start, end } for each <b>, <strong>, <em>, <i>, <mark>
+  #hover = -1; // the link under the pointer
+  #focus = -1; // the link with keyboard focus
 
   constructor() {
     super();
     this.attachShadow({ mode: 'open' }).innerHTML =
-      `<style>:host{display:block;position:relative;${SPACE_BELOW}}${HOST}${UNSEEN}</style>` +
-      '<span class="unseen"><slot></slot></span>';
+      `<style>:host{display:block;position:relative;${SPACE_BELOW}}${HOST}${UNSEEN}` +
+      '.hit{position:absolute;display:block;opacity:0}</style>' +
+      '<span class="unseen"><slot></slot></span><span class="hits" aria-hidden="true"></span>';
+    this.addEventListener('focusin', (event) => {
+      const at = this.#links.findIndex((link) => link.element.contains(event.target));
+      this.#focus = at >= 0 && event.target.matches?.(':focus-visible') ? at : -1;
+      this.page?.invalidate();
+    });
+    this.addEventListener('focusout', () => {
+      this.#focus = -1;
+      this.page?.invalidate();
+    });
   }
 
   connectedCallback() {
     super.connectedCallback();
     this.#watch = new MutationObserver(() => this.refresh());
-    this.#watch.observe(this, { childList: true, characterData: true, subtree: true });
+    this.#watch.observe(this, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['href'],
+    });
   }
 
   disconnectedCallback() {
@@ -390,18 +416,73 @@ export class DotText extends DotPart {
     return this.#source;
   }
 
+  /**
+   * Read the words inside, with where each link and each emphasised run
+   * starts and ends once the text is tidied and made printable.
+   */
+  #read() {
+    const OPEN_LINK = '';
+    const OPEN_MARK = '';
+    const CLOSE = '';
+    const elements = [];
+    let raw = '';
+    const walk = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) raw += child.data;
+        else if (child.nodeType !== Node.ELEMENT_NODE) continue;
+        else if (child.localName === 'a') {
+          elements.push(child);
+          raw += OPEN_LINK;
+          walk(child);
+          raw += CLOSE;
+        } else if (['b', 'strong', 'em', 'i', 'mark'].includes(child.localName)) {
+          raw += OPEN_MARK;
+          walk(child);
+          raw += CLOSE;
+        } else if (child.localName === 'br') raw += '\n\n';
+        else walk(child);
+      }
+    };
+    walk(this);
+
+    const links = [];
+    const marks = [];
+    const open = [];
+    let text = '';
+    let run = '';
+    let next = 0;
+    for (const char of tidy(raw)) {
+      if (char !== OPEN_LINK && char !== OPEN_MARK && char !== CLOSE) {
+        run += char;
+        continue;
+      }
+      text += printable(run);
+      run = '';
+      if (char === OPEN_LINK) open.push({ start: text.length, element: elements[next++] });
+      else if (char === OPEN_MARK) open.push({ start: text.length });
+      else {
+        const range = open.pop();
+        if (!range) continue;
+        range.end = text.length;
+        (range.element ? links : marks).push(range);
+      }
+    }
+    text += printable(run);
+    return { text, links, marks };
+  }
+
   layout() {
     const pitch = this.pitch;
     const width = this.clientWidth;
     if (!width) return;
     const cols = Math.max(GLYPH_ADVANCE, Math.floor(width / pitch) - this.inset);
-    const text = tidy(this.textContent);
-    const words = printable(text).split(/\s+/);
+    const { text, links, marks } = this.#read();
+    const words = text.split(/\s+/);
     // A line should hold the longest word, and a dozen characters if the text
     // has that many.
     const longest = Math.max(
       Math.min(12, Math.max(1, ...words.map((word) => word.length))),
-      Math.min(12, printable(text).length),
+      Math.min(12, text.length),
     );
 
     // Use the size asked for, or the largest below it that fits that in.
@@ -409,9 +490,13 @@ export class DotText extends DotPart {
     const perLine = (size) => Math.floor((cols + size) / (GLYPH_ADVANCE * size));
     while (scale > 1 && perLine(scale) < longest) scale--;
 
-    const lines = wrapLines(printable(text), Math.max(1, perLine(scale))).length;
+    this.#text = text;
+    this.#links = links;
+    this.#marks = marks;
+    this.#lines = wrapLines(text, Math.max(1, perLine(scale)));
+    this.#scale = scale;
     this.#cols = cols;
-    this.#rows = lines * LINE_ADVANCE * scale - scale;
+    this.#rows = this.#lines.length * LINE_ADVANCE * scale - scale;
     this.#source.set({
       text,
       scale,
@@ -422,12 +507,87 @@ export class DotText extends DotPart {
       margin: this.getAttribute('margin'),
     });
     this.style.height = `${this.#rows * pitch}px`;
+    this.#placeLinks(pitch);
+  }
+
+  /** The parts of a run of characters, line by line, in dots. */
+  #pieces(range, upTo = Infinity) {
+    const scale = this.#scale;
+    const advance = GLYPH_ADVANCE * scale;
+    const align = this.getAttribute('align');
+    const pieces = [];
+    this.#lines.forEach(([start, end], line) => {
+      const from = Math.max(range.start, start);
+      const to = Math.min(range.end, end, upTo);
+      if (from >= to) return;
+      const lineWide = (end - start) * advance - scale;
+      let x = this.inset;
+      if (align === 'center') x += Math.floor((this.#cols - lineWide) / 2);
+      else if (align === 'right') x += this.#cols - lineWide;
+      pieces.push({
+        x: x + (from - start) * advance,
+        y: line * LINE_ADVANCE * scale,
+        width: (to - from) * advance - scale,
+        height: LINE_HEIGHT * scale,
+      });
+    });
+    return pieces;
+  }
+
+  /** Lay an unseen copy of each link over its words, for the pointer. */
+  #placeLinks(pitch) {
+    const hits = this.shadowRoot.querySelector('.hits');
+    hits.replaceChildren();
+    this.#links.forEach((link, index) => {
+      for (const piece of this.#pieces(link)) {
+        const hit = document.createElement('a');
+        hit.className = 'hit';
+        hit.tabIndex = -1; // the keyboard uses the real link
+        for (const name of ['href', 'target', 'rel', 'download']) {
+          const value = link.element.getAttribute(name);
+          if (value !== null) hit.setAttribute(name, value);
+        }
+        hit.style.cssText =
+          `left:${piece.x * pitch}px;top:${piece.y * pitch}px;` +
+          `width:${piece.width * pitch}px;height:${piece.height * pitch}px`;
+        hit.addEventListener('pointerenter', () => {
+          this.#hover = index;
+          this.page?.invalidate();
+        });
+        hit.addEventListener('pointerleave', () => {
+          this.#hover = -1;
+          this.page?.invalidate();
+        });
+        hits.append(hit);
+      }
+    });
   }
 
   paintDots({ over, now }) {
     if (!this.#cols) return;
     const picture = this.#source.frame(now, { cols: this.#cols, rows: this.#rows, overlay: true });
     over.drawImage(picture, this.inset, 0);
+    if (!this.#links.length && !this.#marks.length) return;
+
+    const scale = this.#scale;
+    const printed = this.#source.printed;
+    // Swap dots and gaps in a box: the way emphasis and a chosen link show.
+    const invert = (piece) => {
+      over.globalCompositeOperation = 'difference';
+      over.fillStyle = INK;
+      over.fillRect(piece.x - scale, piece.y - 1, piece.width + scale * 2, piece.height + 1);
+      over.globalCompositeOperation = 'source-over';
+    };
+    for (const mark of this.#marks) this.#pieces(mark, printed).forEach(invert);
+    this.#links.forEach((link, index) => {
+      for (const piece of this.#pieces(link, printed)) {
+        if (index === this.#hover || index === this.#focus) invert(piece);
+        else {
+          over.fillStyle = INK; // a link is underlined
+          over.fillRect(piece.x, piece.y + 8 * scale, piece.width, scale);
+        }
+      }
+    });
   }
 
   /** Dots left clear down the left side. */
@@ -1462,6 +1622,668 @@ export class DotChart extends DotPart {
   }
 }
 
+// ---- tables and tabs ---------------------------------------------------------------
+
+/**
+ * <dot-table>: a table. Put a real <table> inside it; a first row of <th>
+ * cells is the heading. Columns of numbers line up on the right, and long
+ * cells wrap when the table is too wide.
+ */
+export class DotTable extends DotPart {
+  #source = textSource({ padding: 0, follow: false, backdrop: 'none', wrap: false });
+  #watch = null;
+  #cols = 0;
+  #rows = 0;
+  #rule = -1; // the row of dots under the heading
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      `<style>:host{display:block;position:relative;${SPACE_BELOW}}${HOST}${UNSEEN}</style>` +
+      '<span class="unseen"><slot></slot></span>';
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.#watch = watchContent(this);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.#watch?.disconnect();
+  }
+
+  layout() {
+    const pitch = this.pitch;
+    const width = this.clientWidth;
+    const table = this.querySelector('table');
+    if (!width || !table) return;
+    const cols = Math.floor(width / pitch);
+    const grid = [...table.rows].map((row) => ({
+      head: [...row.cells].length > 0 && [...row.cells].every((cell) => cell.localName === 'th'),
+      cells: [...row.cells].map((cell) => printable(tidy(cell.textContent).replace(/\n+/g, ' '))),
+    }));
+    const count = Math.max(1, ...grid.map((row) => row.cells.length));
+    const column = (n) => grid.map((row) => row.cells[n] ?? '');
+    const natural = Array.from({ length: count }, (_, n) =>
+      Math.max(1, ...column(n).map((text) => text.length)),
+    );
+    const numeric = Array.from({ length: count }, (_, n) => {
+      const body = grid.filter((row) => !row.head).map((row) => row.cells[n] ?? '');
+      return body.length > 0 && body.every((text) => /^[-+]?[\d.,]+\s?%?$/.test(text));
+    });
+
+    // Two characters between columns; narrow every column in step if needed.
+    const room = Math.max(count, Math.floor((cols + 1) / GLYPH_ADVANCE) - 2 * (count - 1));
+    const total = natural.reduce((sum, n) => sum + n, 0);
+    const widths = natural.map((n) => (total <= room ? n : Math.max(3, Math.floor((n * room) / total))));
+
+    const lines = [];
+    this.#rule = -1;
+    for (const row of grid) {
+      const wrapped = widths.map((wide, n) => {
+        const text = row.cells[n] ?? '';
+        return wrapLines(text, wide).map(([start, end]) => text.slice(start, end));
+      });
+      const tall = Math.max(1, ...wrapped.map((cell) => cell.length));
+      for (let line = 0; line < tall; line++) {
+        lines.push(
+          widths
+            .map((wide, n) => {
+              const text = (wrapped[n][line] ?? '').slice(0, wide);
+              return numeric[n] ? text.padStart(wide) : text.padEnd(wide); // headings too
+            })
+            .join('  ')
+            .trimEnd(),
+        );
+      }
+      if (row.head) this.#rule = lines.length * LINE_ADVANCE - 1;
+    }
+    this.#cols = cols;
+    this.#rows = Math.max(1, lines.length * LINE_ADVANCE - 1);
+    this.#source.set({ text: lines.join('\n') });
+    this.style.height = `${this.#rows * pitch}px`;
+  }
+
+  paintDots({ over, now, cols }) {
+    if (!this.#cols) return;
+    over.drawImage(
+      this.#source.frame(now, { cols: this.#cols, rows: this.#rows, overlay: true }),
+      0,
+      0,
+    );
+    if (this.#rule >= 0) {
+      over.fillStyle = INK;
+      over.fillRect(0, this.#rule, cols, 1);
+    }
+  }
+}
+
+/** <dot-tab label="…">: one panel of a <dot-tabs>. */
+export class DotTab extends HTMLElementBase {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      `<style>:host{display:block}${HOST}::slotted(:last-child){margin-bottom:0}</style><slot></slot>`;
+  }
+
+  connectedCallback() {
+    this.setAttribute('role', 'tabpanel');
+  }
+}
+
+/**
+ * <dot-tabs>: a strip of tabs over its <dot-tab> children, one shown at a
+ * time. Attributes: selected (which one, from 0). The tabs are real buttons:
+ * the arrow keys move between them. It sends `change` when the tab changes.
+ */
+export class DotTabs extends DotPart {
+  static observedAttributes = ['selected'];
+
+  #watch = null;
+  #boxes = []; // { x, width, label } for each tab
+  #focus = -1;
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      `<style>:host{display:block;position:relative;${SPACE_BELOW}}${HOST}` +
+      '.strip{position:relative;height:calc(var(--dot,3px)*14)}' +
+      '.strip button{position:absolute;top:0;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer}' +
+      '.panels{padding-top:calc(var(--dot,3px)*6)}</style>' +
+      '<div class="strip" role="tablist"></div><div class="panels"><slot></slot></div>';
+    const strip = this.shadowRoot.querySelector('.strip');
+    strip.addEventListener('click', (event) => {
+      const tab = event.target.closest('button');
+      if (tab) this.select(Number(tab.dataset.index));
+    });
+    strip.addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const count = this.tabs.length;
+      this.select((this.selected + step + count) % count);
+      strip.children[this.selected]?.focus();
+    });
+    strip.addEventListener('focusin', (event) => {
+      this.#focus = event.target.matches(':focus-visible') ? Number(event.target.dataset.index) : -1;
+      this.page?.invalidate();
+    });
+    strip.addEventListener('focusout', () => {
+      this.#focus = -1;
+      this.page?.invalidate();
+    });
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.#watch = new MutationObserver(() => this.refresh());
+    this.#watch.observe(this, { childList: true, attributes: true, attributeFilter: ['label'], subtree: true });
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.#watch?.disconnect();
+  }
+
+  /** The <dot-tab> children. */
+  get tabs() {
+    return [...this.children].filter((child) => child.localName === 'dot-tab');
+  }
+
+  /** Which tab is showing, from 0. */
+  get selected() {
+    const last = Math.max(0, this.tabs.length - 1);
+    return Math.min(last, Math.max(0, Math.round(number(this.getAttribute('selected'), 0))));
+  }
+
+  /** Show a tab. */
+  select(index) {
+    if (index === this.selected || !(index >= 0 && index < this.tabs.length)) return;
+    this.setAttribute('selected', String(index));
+    this.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  layout() {
+    const pitch = this.pitch;
+    const strip = this.shadowRoot.querySelector('.strip');
+    const tabs = this.tabs;
+    const selected = this.selected;
+    let x = 0;
+    this.#boxes = tabs.map((tab, index) => {
+      const label = tab.getAttribute('label') || `Tab ${index + 1}`;
+      const box = { x, width: lineWidth(label) + 8, label };
+      x += box.width + 2;
+      if (tab.hidden !== (index !== selected)) tab.hidden = index !== selected;
+      return box;
+    });
+    while (strip.children.length > tabs.length) strip.lastChild.remove();
+    this.#boxes.forEach((box, index) => {
+      const button = strip.children[index] ?? strip.appendChild(document.createElement('button'));
+      button.type = 'button';
+      button.dataset.index = index;
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(index === selected));
+      button.tabIndex = index === selected ? 0 : -1;
+      if (button.textContent !== box.label) button.textContent = box.label;
+      button.style.left = `${box.x * pitch}px`;
+      button.style.width = `${box.width * pitch}px`;
+    });
+  }
+
+  paintDots({ over, cols }) {
+    const selected = this.selected;
+    over.fillStyle = INK;
+    over.fillRect(0, 13, cols, 1); // the line the tabs stand on
+    this.#boxes.forEach((box, index) => {
+      if (index === selected) {
+        drawInverse(over, box.label, box.x, 0, box.width, 13, 4, 3);
+        over.clearRect(box.x, 0, 1, 1);
+        over.clearRect(box.x + box.width - 1, 0, 1, 1);
+      } else {
+        drawFrame(over, box.x, 0, box.width, 14, index === this.#focus ? 2 : 1);
+        over.clearRect(box.x, 0, 1, 1);
+        over.clearRect(box.x + box.width - 1, 0, 1, 1);
+        drawLine(over, box.label, box.x + 4, 3);
+      }
+    });
+  }
+}
+
+// ---- more form fields ---------------------------------------------------------------
+
+/**
+ * The base of the fields below: a label above, a real control underneath,
+ * a place in forms under `name`, and a `change` event.
+ */
+export class DotField extends DotPart {
+  static formAssociated = true;
+
+  focused = false;
+  #internals = null;
+
+  constructor() {
+    super();
+    try {
+      this.#internals = this.attachInternals();
+    } catch {
+      // no form association in this browser: the field still works alone
+    }
+  }
+
+  /** Follow a real control inside: its value, its focus and its changes. */
+  adopt(control) {
+    control.addEventListener('input', () => this.sync());
+    control.addEventListener('change', () => {
+      this.sync();
+      this.dispatchEvent(new Event('change', { bubbles: true })); // it does not leave a shadow root alone
+    });
+    for (const type of ['keyup', 'pointerup', 'select']) {
+      control.addEventListener(type, () => this.page?.invalidate());
+    }
+    control.addEventListener('focus', () => {
+      this.focused = true;
+      this.page?.invalidate();
+    });
+    control.addEventListener('blur', () => {
+      this.focused = false;
+      this.page?.invalidate();
+    });
+  }
+
+  /** Tell the form the value, and draw again. */
+  sync() {
+    this.#internals?.setFormValue(this.value ?? '');
+    this.page?.invalidate();
+  }
+
+  get name() {
+    return this.getAttribute('name') ?? '';
+  }
+
+  get label() {
+    return this.getAttribute('label') ?? '';
+  }
+
+  /** Rows of dots the label takes, with its gap. */
+  get labelRows() {
+    return this.label ? LABEL_ROWS : 0;
+  }
+}
+
+const FIELD_STYLE =
+  `:host{display:block;position:relative;max-width:calc(var(--dot,3px)*160);${SPACE_BELOW}}${HOST}`;
+
+/**
+ * <dot-select>: a choice from a list that drops down. Put <option> elements
+ * inside. Attributes: name, label, value, disabled. It opens the browser's
+ * own list, which on a phone is the usual wheel or sheet.
+ */
+export class DotSelect extends DotField {
+  static observedAttributes = ['name', 'label', 'value', 'disabled'];
+
+  #select = document.createElement('select');
+  #watch = null;
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
+      `<style>${FIELD_STYLE}select{position:absolute;left:0;bottom:0;width:100%;margin:0;` +
+      `height:calc(var(--dot,3px)*${FIELD_ROWS});opacity:0;font-size:16px;cursor:pointer}</style>`;
+    this.shadowRoot.append(this.#select);
+    this.adopt(this.#select);
+  }
+
+  connectedCallback() {
+    this.#options();
+    super.connectedCallback();
+    this.#watch = new MutationObserver(() => {
+      this.#options();
+      this.refresh();
+    });
+    this.#watch.observe(this, { childList: true, characterData: true, subtree: true });
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.#watch?.disconnect();
+  }
+
+  attributeChangedCallback(name, before, after) {
+    if (name === 'value') this.#select.value = after ?? '';
+    else if (name === 'disabled') this.#select.disabled = after !== null;
+    else if (name === 'label') this.#select.setAttribute('aria-label', after ?? '');
+    this.sync();
+    super.attributeChangedCallback();
+  }
+
+  /** Copy the <option> elements given into the real select. */
+  #options() {
+    const chosen = this.#select.options.length ? this.#select.value : this.getAttribute('value');
+    this.#select.replaceChildren(
+      ...[...this.querySelectorAll('option')].map((option) => option.cloneNode(true)),
+    );
+    if (chosen !== null && [...this.#select.options].some((option) => option.value === chosen)) {
+      this.#select.value = chosen;
+    }
+    this.sync();
+  }
+
+  get value() {
+    return this.#select.value;
+  }
+
+  set value(value) {
+    this.#select.value = value;
+    this.sync();
+  }
+
+  /** The real <select> inside. */
+  get control() {
+    return this.#select;
+  }
+
+  layout() {
+    this.style.height = `${(FIELD_ROWS + this.labelRows) * this.pitch}px`;
+  }
+
+  paintDots({ over, cols, rows }) {
+    const top = rows - FIELD_ROWS;
+    if (this.label) drawLine(over, this.label, 0, 0);
+    over.fillStyle = CLEAR;
+    over.fillRect(0, top, cols, FIELD_ROWS);
+    drawFrame(over, 0, top, cols, FIELD_ROWS, this.hasAttribute('disabled') ? 2 : 1);
+    over.fillStyle = INK;
+    if (this.focused) over.fillRect(1, top + FIELD_ROWS - 2, cols - 2, 1);
+    for (let i = 0; i < 4; i++) over.fillRect(cols - 12 + i, top + 6 + i, 7 - i * 2, 1); // the arrow
+    const shown = this.#select.selectedOptions[0]?.textContent ?? '';
+    const room = Math.max(1, Math.floor((cols - 20) / GLYPH_ADVANCE));
+    drawLine(over, printable(tidy(shown)).slice(0, room), 4, top + 4);
+  }
+}
+
+/**
+ * <dot-radio>: one choice from a few, all shown. Put <option> elements
+ * inside. Attributes: name, label, value, disabled. The arrow keys move
+ * between the choices.
+ */
+export class DotRadio extends DotField {
+  static observedAttributes = ['name', 'label', 'value', 'disabled'];
+
+  #watch = null;
+  #choices = []; // { value, text, input }
+  #group = `dot-radio-${Math.random().toString(36).slice(2)}`;
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
+      `<style>${FIELD_STYLE}fieldset{position:absolute;inset:0;margin:0;padding:0;border:0;min-width:0}` +
+      'label{position:absolute;left:0;width:100%;height:calc(var(--dot,3px)*11);cursor:pointer}' +
+      `input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}${UNSEEN}</style>` +
+      '<fieldset><legend class="unseen"></legend></fieldset>';
+  }
+
+  connectedCallback() {
+    this.#options();
+    super.connectedCallback();
+    this.#watch = new MutationObserver(() => {
+      this.#options();
+      this.refresh();
+    });
+    this.#watch.observe(this, { childList: true, characterData: true, subtree: true });
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.#watch?.disconnect();
+  }
+
+  attributeChangedCallback(name, before, after) {
+    if (name === 'value') this.value = after ?? '';
+    else if (name === 'disabled') for (const choice of this.#choices) choice.input.disabled = after !== null;
+    else if (name === 'label') this.shadowRoot.querySelector('legend').textContent = after ?? '';
+    super.attributeChangedCallback();
+  }
+
+  /** Make a real radio button for each <option> given. */
+  #options() {
+    const fieldset = this.shadowRoot.querySelector('fieldset');
+    const chosen = this.#choices.length ? this.value : this.getAttribute('value');
+    for (const choice of this.#choices) choice.input.closest('label').remove();
+    this.#choices = [...this.querySelectorAll('option')].map((option, index) => {
+      const text = tidy(option.textContent);
+      const value = option.hasAttribute('value') ? option.value : text;
+      const input = Object.assign(document.createElement('input'), {
+        type: 'radio',
+        name: this.#group,
+        value,
+        checked: chosen !== null ? value === chosen : option.hasAttribute('selected'),
+        disabled: this.hasAttribute('disabled'),
+      });
+      const label = document.createElement('label');
+      label.style.top = `calc(var(--dot,3px)*${this.labelRows + index * 11})`;
+      label.append(input, Object.assign(document.createElement('span'), { className: 'unseen', textContent: text }));
+      fieldset.append(label);
+      this.adopt(input);
+      return { value, text, input };
+    });
+    this.sync();
+  }
+
+  get value() {
+    return this.#choices.find((choice) => choice.input.checked)?.value ?? '';
+  }
+
+  set value(value) {
+    for (const choice of this.#choices) choice.input.checked = choice.value === value;
+    this.sync();
+  }
+
+  layout() {
+    const rows = this.labelRows + Math.max(1, this.#choices.length) * 11;
+    this.#choices.forEach((choice, index) => {
+      choice.input.closest('label').style.top = `calc(var(--dot,3px)*${this.labelRows + index * 11})`;
+    });
+    this.style.height = `${rows * this.pitch}px`;
+  }
+
+  paintDots({ over }) {
+    if (this.label) drawLine(over, this.label, 0, 0);
+    const active = this.shadowRoot.activeElement;
+    this.#choices.forEach((choice, index) => {
+      const y = this.labelRows + index * 11;
+      over.fillStyle = CLEAR;
+      over.fillRect(0, y, 9, 9);
+      over.strokeStyle = INK;
+      over.lineWidth = 1;
+      over.beginPath();
+      over.arc(4.5, y + 4.5, 3.5, 0, Math.PI * 2);
+      over.stroke();
+      over.fillStyle = INK;
+      if (choice.input.checked) over.fillRect(3, y + 3, 3, 3);
+      const width = drawLine(over, choice.text, 13, y + 1);
+      if (this.focused && active === choice.input && active.matches(':focus-visible')) {
+        over.fillStyle = INK;
+        over.fillRect(13, y + 10, width, 1);
+      }
+    });
+  }
+}
+
+/**
+ * <dot-slider>: a number picked by sliding. Attributes: name, label, min,
+ * max, step, value, disabled. Inside is a real range input, so dragging and
+ * the arrow keys work.
+ */
+export class DotSlider extends DotField {
+  static observedAttributes = ['name', 'label', 'min', 'max', 'step', 'value', 'disabled'];
+
+  #input = Object.assign(document.createElement('input'), { type: 'range' });
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
+      `<style>${FIELD_STYLE}input{position:absolute;left:0;bottom:0;width:100%;margin:0;` +
+      'height:calc(var(--dot,3px)*11);opacity:0;cursor:pointer}</style>';
+    this.shadowRoot.append(this.#input);
+    this.adopt(this.#input);
+  }
+
+  attributeChangedCallback(name, before, after) {
+    const input = this.#input;
+    if (name === 'disabled') input.disabled = after !== null;
+    else if (name === 'label') input.setAttribute('aria-label', after ?? '');
+    else if (name !== 'name') {
+      if (after === null) input.removeAttribute(name);
+      else input.setAttribute(name, after);
+      if (name === 'value') input.value = after ?? '';
+    }
+    this.sync();
+    super.attributeChangedCallback();
+  }
+
+  get value() {
+    return this.#input.value;
+  }
+
+  set value(value) {
+    this.#input.value = value;
+    this.sync();
+  }
+
+  /** The real range input inside. */
+  get control() {
+    return this.#input;
+  }
+
+  layout() {
+    this.style.height = `${(LABEL_ROWS + 11) * this.pitch}px`;
+  }
+
+  paintDots({ over, cols }) {
+    const input = this.#input;
+    const min = number(input.min, 0);
+    const max = number(input.max, 100);
+    const share = max > min ? (Number(input.value) - min) / (max - min) : 0;
+    drawLine(over, this.label, 0, 0);
+    const value = String(input.value);
+    drawLine(over, value, cols - lineWidth(value), 0);
+
+    const top = LABEL_ROWS;
+    const step = this.hasAttribute('disabled') ? 2 : 1;
+    const knob = Math.round((cols - 5) * Math.min(1, Math.max(0, share)));
+    over.fillStyle = INK;
+    for (let x = 0; x < cols; x += step) over.fillRect(x, top + 5, 1, 1); // the track
+    over.fillRect(0, top + 4, knob, 3); // filled up to the knob
+    over.fillStyle = CLEAR;
+    over.fillRect(knob - 1, top, 7, 11);
+    over.fillStyle = INK;
+    over.fillRect(knob, top + 1, 5, 9);
+    if (this.focused) {
+      over.fillStyle = CLEAR;
+      over.fillRect(knob + 1, top + 2, 3, 7); // a hollow knob has the keyboard
+      over.fillStyle = INK;
+      over.fillRect(knob + 2, top + 4, 1, 3);
+    }
+  }
+}
+
+/**
+ * <dot-textarea>: a text field of several lines. Attributes: name, label,
+ * value, placeholder, rows (lines shown, default 4), required, disabled.
+ */
+export class DotTextarea extends DotField {
+  static observedAttributes = ['name', 'label', 'value', 'placeholder', 'rows', 'required', 'disabled'];
+
+  #area = document.createElement('textarea');
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML =
+      `<style>${FIELD_STYLE}textarea{position:absolute;left:0;bottom:0;width:100%;box-sizing:border-box;` +
+      'margin:0;padding:0;border:0;resize:none;opacity:0;font-size:16px}</style>';
+    this.shadowRoot.append(this.#area);
+    this.adopt(this.#area);
+  }
+
+  attributeChangedCallback(name, before, after) {
+    const area = this.#area;
+    if (name === 'value') area.value = after ?? '';
+    else if (name === 'label') area.setAttribute('aria-label', after ?? '');
+    else if (name === 'required' || name === 'disabled') area[name] = after !== null;
+    else if (name === 'placeholder') area.placeholder = after ?? '';
+    this.sync();
+    super.attributeChangedCallback();
+  }
+
+  get value() {
+    return this.#area.value;
+  }
+
+  set value(value) {
+    this.#area.value = value ?? '';
+    this.sync();
+  }
+
+  /** The real <textarea> inside. */
+  get control() {
+    return this.#area;
+  }
+
+  get #lines() {
+    return Math.max(2, Math.round(number(this.getAttribute('rows'), 4)));
+  }
+
+  layout() {
+    const box = this.#lines * LINE_ADVANCE + 5;
+    this.#area.style.height = `${box * this.pitch}px`;
+    this.style.height = `${(box + this.labelRows) * this.pitch}px`;
+  }
+
+  paintDots({ over, cols, rows, now }) {
+    const shown = this.#lines;
+    const top = this.labelRows;
+    const box = rows - top;
+    if (this.label) drawLine(over, this.label, 0, 0);
+    over.fillStyle = CLEAR;
+    over.fillRect(0, top, cols, box);
+    drawFrame(over, 0, top, cols, box, this.hasAttribute('disabled') ? 2 : 1);
+    over.fillStyle = INK;
+    if (this.focused) over.fillRect(1, top + box - 2, cols - 2, 1);
+
+    const area = this.#area;
+    const text = printable(area.value);
+    const perLine = Math.max(1, Math.floor((cols - 8 + 1) / GLYPH_ADVANCE));
+    if (!text && !this.focused) {
+      const hint = printable(area.placeholder);
+      wrapLines(hint, perLine)
+        .slice(0, shown)
+        .forEach(([start, end], n) => {
+          drawLine(over, hint.slice(start, end), 4, top + 4 + n * LINE_ADVANCE, 1, 0.3);
+        });
+      return;
+    }
+    const lines = wrapLines(text, perLine);
+    // The caret, counted in printable characters, and the line it is on.
+    const caret = printable(area.value.slice(0, area.selectionEnd ?? area.value.length)).length;
+    let at = 0;
+    while (at < lines.length - 1 && lines[at + 1][0] <= caret) at++;
+    const first = this.focused ? Math.max(0, at - shown + 1) : 0;
+    lines.slice(first, first + shown).forEach(([start, end], n) => {
+      drawLine(over, text.slice(start, end), 4, top + 4 + n * LINE_ADVANCE);
+    });
+    if (this.focused && Math.floor(now / 500) % 2 === 0) {
+      const column = Math.min(caret - lines[at][0], perLine);
+      over.fillStyle = INK;
+      over.fillRect(4 + column * GLYPH_ADVANCE, top + 4 + (at - first) * LINE_ADVANCE, 5, 7);
+    }
+  }
+
+  get animated() {
+    return this.focused; // the caret blinks
+  }
+}
+
 if (globalThis.customElements) {
   for (const [name, element] of [
     ['dot-page', DotPage], // first, so that it is ready when its parts join
@@ -1482,6 +2304,13 @@ if (globalThis.customElements) {
     ['dot-progress', DotProgress],
     ['dot-details', DotDetails],
     ['dot-chart', DotChart],
+    ['dot-table', DotTable],
+    ['dot-tab', DotTab],
+    ['dot-tabs', DotTabs],
+    ['dot-select', DotSelect],
+    ['dot-radio', DotRadio],
+    ['dot-slider', DotSlider],
+    ['dot-textarea', DotTextarea],
   ]) {
     if (!customElements.get(name)) customElements.define(name, element);
   }

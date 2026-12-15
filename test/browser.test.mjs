@@ -1237,6 +1237,171 @@ await test('dot-ui: lists, forms, progress, details, charts and backdrop', async
   assert.match(out.errors[2], /\(input\): "name" is needed/);
 });
 
+await test('dot-ui: inline links, table, tabs, select, radio, slider and text area', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { dotSite } = await import('/src/dot-site.js');
+    const frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    document.body.style.cssText = 'margin:0;background:#000';
+    document.body.innerHTML = `
+      <dot-page pitch="4" style="padding:40px;--dot-width:600px">
+        <dot-text id="rich">Go <a id="link" href="#there">there now</a> or <strong>stay</strong></dot-text>
+        <dot-table id="table"><table>
+          <tr><th>Name</th><th>Seats</th></tr>
+          <tr><td>Morning</td><td>12</td></tr>
+          <tr><td>Noon</td><td>4</td></tr>
+        </table></dot-table>
+        <dot-tabs id="tabs">
+          <dot-tab label="One"><dot-text id="first">First</dot-text></dot-tab>
+          <dot-tab label="Two"><dot-text id="second">Second</dot-text></dot-tab>
+        </dot-tabs>
+        <form id="form">
+          <dot-select id="pick" name="pick" label="Pick" value="b"><option value="a">Alpha</option><option value="b">Beta</option></dot-select>
+          <dot-radio id="deck" name="deck" label="Deck"><option>Inside</option><option selected>Outside</option></dot-radio>
+          <dot-slider id="seats" name="seats" label="Seats" min="1" max="11" value="6"></dot-slider>
+          <dot-textarea id="notes" name="notes" label="Notes" rows="3"></dot-textarea>
+        </form>
+      </dot-page>`;
+    const root = document.querySelector('dot-page');
+    const $ = (id) => document.getElementById(id);
+    await frames();
+    const dots = () => {
+      const doc = new DOMParser().parseFromString(root.screen.toSVG(), 'image/svg+xml');
+      const shift = new DOMMatrix(getComputedStyle(root.shadowRoot.querySelector('canvas')).transform);
+      return [...doc.querySelectorAll('circle')].map((c) => [Number(c.getAttribute('cx')) + shift.e, Number(c.getAttribute('cy')) + shift.f]);
+    };
+    const lit = (element, all = dots()) => {
+      const box = element.getBoundingClientRect();
+      return all.filter(([x, y]) => x > box.left && x < box.right && y > box.top && y < box.bottom).length;
+    };
+    const out = {};
+
+    // a link inside text: underlined, with an unseen copy over its words
+    const rich = $('rich');
+    const hit = rich.shadowRoot.querySelector('.hit');
+    const box = hit.getBoundingClientRect();
+    const origin = rich.getBoundingClientRect();
+    out.link = {
+      text: rich.source.text,
+      href: hit.getAttribute('href'),
+      at: [(box.left - origin.left) / 4, box.width / 4, box.height / 4], // after "Go ": 3 characters in
+      real: $('link').href.endsWith('#there'),
+    };
+    const underline = dots().filter(([x, y]) => Math.abs(y - (origin.top + 8 * 4 + 2)) < 1 && x > box.left && x < box.right).length;
+    const plain = lit(rich);
+    $('link').focus();
+    $('link').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    await frames();
+    out.linkDots = [underline, lit(rich) > plain + 100];
+    $('link').blur();
+    hit.click();
+    out.followed = location.hash;
+
+    out.table = [$('table').getBoundingClientRect().height, $('table').querySelector('th').textContent, lit($('table')) > 150];
+
+    // tabs: one panel at a time, arrows move, buttons are real tabs
+    const tabs = $('tabs');
+    const buttons = () => [...tabs.shadowRoot.querySelectorAll('[role=tab]')];
+    let changes = 0;
+    tabs.addEventListener('change', () => changes++);
+    out.tabs = [buttons().map((b) => [b.textContent, b.getAttribute('aria-selected'), b.tabIndex]), $('first').offsetHeight > 0, $('second').offsetHeight];
+    buttons()[1].click();
+    await frames();
+    out.second = [tabs.selected, $('first').offsetHeight, $('second').offsetHeight > 0, lit($('second')) > 30, changes];
+    buttons()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await frames();
+    out.wrapped = [tabs.selected, tabs.shadowRoot.activeElement?.textContent];
+
+    // the fields
+    out.select = [$('pick').value, $('pick').control.options.length, $('pick').getBoundingClientRect().height];
+    $('pick').control.value = 'a';
+    $('pick').control.dispatchEvent(new Event('change'));
+    out.radio = [$('deck').value, $('deck').shadowRoot.querySelectorAll('input[type=radio]').length, $('deck').getBoundingClientRect().height];
+    $('deck').shadowRoot.querySelector('input').click();
+    const knob = lit($('seats'));
+    $('seats').value = 11;
+    await frames();
+    out.slider = [$('seats').value, $('seats').control.type, lit($('seats')) > knob];
+    const area = $('notes');
+    const empty = lit(area);
+    area.control.focus();
+    area.control.value = 'one two three four five six seven eight nine ten eleven twelve thirteen';
+    area.control.dispatchEvent(new Event('input', { bubbles: true }));
+    await frames();
+    out.area = [area.value.length, lit(area) > empty + 100, area.getBoundingClientRect().height, area.animated];
+    out.form = Object.fromEntries(new FormData($('form')));
+    root.remove();
+    history.replaceState(null, '', location.pathname);
+
+    // from JSON
+    let detail = null;
+    const site = dotSite(document.body, {
+      blocks: [
+        { type: 'text', text: 'See [the docs](https://example.com/docs) and *this*. <b>not html</b>', id: 't' },
+        { type: 'table', columns: ['A', 'B'], rows: [['x', 1], ['y', 22]] },
+        { type: 'tabs', tabs: [{ label: 'One', blocks: [{ type: 'text', text: 'a' }] }, { label: 'Two', blocks: [] }], selected: 1 },
+        { type: 'select', name: 's', options: ['p', { value: 'q', text: 'Q' }], value: 'q' },
+        { type: 'radio', name: 'r', options: ['m', 'n'], value: 'n' },
+        { type: 'slider', name: 'n', min: 0, max: 10, value: 3 },
+        { type: 'textarea', name: 'x', value: 'hi' },
+        { type: 'button', text: 'Go', action: 'go', id: 'go' },
+      ],
+    }, { hash: false, onAction: (d) => (detail = d) });
+    await frames();
+    const t = site.element.querySelector('#t');
+    site.element.querySelector('#go').control.click();
+    out.json = {
+      links: [...t.querySelectorAll('a')].map((a) => [a.textContent, a.href]),
+      strong: t.querySelector('strong').textContent,
+      noHtml: t.querySelector('b') === null && t.textContent.includes('<b>not html</b>'),
+      cells: site.element.querySelectorAll('dot-table td').length,
+      tab: site.element.querySelector('dot-tabs').selected,
+      values: detail.values,
+    };
+    const fails = (block) => {
+      try {
+        dotSite(document.createElement('div'), { blocks: [block] }, { hash: false });
+        return 'no error';
+      } catch (error) {
+        return error.message;
+      }
+    };
+    out.errors = [
+      fails({ type: 'text', text: '[x](javascript:alert(1))' }),
+      fails({ type: 'select', name: 's', options: [] }),
+      fails({ type: 'tabs', tabs: [{ blocks: [] }] }),
+      fails({ type: 'table', rows: 'no' }),
+    ];
+    return out;
+  });
+  assert.deepEqual(out.link, { text: 'Go there now or stay', href: '#there', at: [18, 9 * 6 - 1, 9], real: true });
+  assert.deepEqual(out.linkDots, [53, true], 'underlined, and filled when it has the keyboard');
+  assert.equal(out.followed, '#there');
+  assert.deepEqual(out.table, [(3 * 10 - 1) * 4, 'Name', true]);
+  assert.deepEqual(out.tabs, [[['One', 'true', 0], ['Two', 'false', -1]], true, 0]);
+  assert.deepEqual(out.second, [1, 0, true, true, 1]);
+  assert.deepEqual(out.wrapped, [0, 'One'], 'the right arrow goes round to the first tab');
+  assert.deepEqual(out.select, ['b', 2, (15 + 12) * 4]);
+  assert.deepEqual(out.radio, ['Outside', 2, (12 + 22) * 4]);
+  assert.deepEqual(out.slider, ['11', 'range', true]);
+  assert.deepEqual(out.area, [71, true, (3 * 10 + 5 + 12) * 4, true]);
+  assert.deepEqual(out.form, { pick: 'a', deck: 'Inside', seats: '11', notes: 'one two three four five six seven eight nine ten eleven twelve thirteen' });
+  assert.deepEqual(out.json, {
+    links: [['the docs', 'https://example.com/docs']],
+    strong: 'this',
+    noHtml: true,
+    cells: 4,
+    tab: 1,
+    values: { s: 'q', r: 'n', n: '3', x: 'hi' },
+  });
+  assert.match(out.errors[0], /\(text\): "link" may not be a javascript: address/);
+  assert.match(out.errors[1], /\(select\): "options" must be a list/);
+  assert.match(out.errors[2], /\(tabs\)\.tabs\[0\]: "label" is needed/);
+  assert.match(out.errors[3], /\(table\): "rows" must be a list of rows/);
+});
+
 await test('example site: built from one JSON file', async (page) => {
   await page.goto(`${base}/demo/site.html`);
   await page.waitForFunction(() => window.site?.element?.screen);

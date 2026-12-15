@@ -134,6 +134,10 @@
         "text": "Any block of text can be larger."
       },
       {
+        "type": "text",
+        "text": "Text can hold links, like [the code on GitHub](https://github.com/JoniBach/dot-screen) or [the forms page](#/forms), and *emphasis* too."
+      },
+      {
         "type": "rule",
         "dashed": true
       },
@@ -209,6 +213,80 @@
           {
             "type": "badge",
             "text": "v0.4"
+          }
+        ]
+      },
+      {
+        "type": "rule",
+        "dashed": true
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "text": "Tables and tabs"
+      },
+      {
+        "type": "table",
+        "columns": [
+          "Sailing",
+          "Leaves",
+          "Seats",
+          "Price"
+        ],
+        "rows": [
+          [
+            "Morning",
+            "09:30",
+            12,
+            "18.00"
+          ],
+          [
+            "Noon",
+            "12:00",
+            4,
+            "18.00"
+          ],
+          [
+            "Sunset",
+            "19:45",
+            0,
+            "24.50"
+          ]
+        ]
+      },
+      {
+        "type": "tabs",
+        "tabs": [
+          {
+            "label": "About",
+            "blocks": [
+              {
+                "type": "text",
+                "text": "Tabs show one panel at a time. The arrow keys move between them."
+              }
+            ]
+          },
+          {
+            "label": "Boat",
+            "blocks": [
+              {
+                "type": "list",
+                "items": [
+                  "Twelve seats",
+                  "Covered deck",
+                  "Sonar screen"
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Route",
+            "blocks": [
+              {
+                "type": "text",
+                "text": "Fort Augustus to Urquhart Castle and back, in ninety minutes."
+              }
+            ]
           }
         ]
       },
@@ -379,6 +457,44 @@
         "label": "Email",
         "kind": "email",
         "placeholder": "you@example.com"
+      },
+      {
+        "type": "select",
+        "name": "sailing",
+        "label": "Sailing",
+        "options": [
+          "Morning",
+          "Noon",
+          {
+            "value": "sunset",
+            "text": "Sunset (extra)"
+          }
+        ]
+      },
+      {
+        "type": "radio",
+        "name": "deck",
+        "label": "Where to sit",
+        "options": [
+          "Inside",
+          "On deck"
+        ],
+        "value": "On deck"
+      },
+      {
+        "type": "slider",
+        "name": "seats",
+        "label": "Seats",
+        "min": 1,
+        "max": 12,
+        "value": 2
+      },
+      {
+        "type": "textarea",
+        "name": "notes",
+        "label": "Anything else",
+        "placeholder": "Tell us here",
+        "rows": 3
       },
       {
         "type": "check",
