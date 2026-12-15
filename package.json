@@ -1,7 +1,7 @@
 {
   "name": "dot-screen",
-  "version": "0.3.0",
-  "description": "Draw images, video, animation and text as a grid of tiny monochrome circles, on a canvas or as SVG.",
+  "version": "0.4.0",
+  "description": "Draw images, video, text and whole web pages as a grid of tiny circles. Vanilla JS, custom elements and a JSON site builder.",
   "type": "module",
   "main": "./src/dot-screen.js",
   "module": "./src/dot-screen.js",
@@ -18,13 +18,25 @@
     "./text": {
       "types": "./src/dot-text.d.ts",
       "default": "./src/dot-text.js"
-    }
+    },
+    "./ui": {
+      "types": "./src/dot-ui.d.ts",
+      "default": "./src/dot-ui.js"
+    },
+    "./site": {
+      "types": "./src/dot-site.d.ts",
+      "default": "./src/dot-site.js"
+    },
+    "./site.schema.json": "./schema/dot-site.schema.json"
   },
   "files": [
-    "src"
+    "src",
+    "schema"
   ],
   "sideEffects": [
-    "./src/dot-screen-element.js"
+    "./src/dot-screen-element.js",
+    "./src/dot-ui.js",
+    "./src/dot-site.js"
   ],
   "scripts": {
     "demo": "node test/serve.mjs",
@@ -40,7 +52,10 @@
     "custom-element",
     "svg",
     "dot-matrix",
-    "text"
+    "text",
+    "design-system",
+    "web-components",
+    "json"
   ],
   "license": "MIT",
   "devDependencies": {

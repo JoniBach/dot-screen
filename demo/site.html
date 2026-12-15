@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dot-site</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import { dotSite, defineBlock } from '../src/dot-site.js';
+
+      // A block type of our own: the JSON places it with { "type": "clock" }.
+      defineBlock('clock', () => {
+        const clock = document.createElement('dot-text');
+        clock.setAttribute('scale', '3');
+        const tick = () => (clock.textContent = new Date().toLocaleTimeString('en-GB'));
+        tick();
+        setInterval(tick, 1000);
+        return clock;
+      });
+
+      const json = await (await fetch('./site.json')).json();
+      const site = dotSite(document.body, json);
+      window.site = site; // handy in the console
+
+      // Behaviour stays in script: the "Count" button only names an action.
+      let count = 0;
+      site.element.addEventListener('dot-action', (event) => {
+        if (event.detail.name !== 'count') return;
+        count += 1;
+        site.element.querySelector('#count').textContent = `Count: ${count}`;
+      });
+    </script>
+  </body>
+</html>

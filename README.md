@@ -9,6 +9,10 @@ It is one plain JavaScript module with no dependencies. It needs only a
 `<canvas>` or `<svg>` element, so it works in a bare HTML page and inside
 React, Vue, Svelte or any other framework.
 
+The same engine also builds whole web pages: `dot-ui` is a set of components
+that draw a page in dots, and `dot-site` builds a one-page app from a JSON
+file. See [Whole pages](#whole-pages).
+
 ## Install
 
 ```sh
@@ -24,20 +28,22 @@ With no build step, import it straight from a CDN in a page:
 
 ```html
 <script type="module">
-  import { dotScreen } from 'https://cdn.jsdelivr.net/npm/dot-screen@0.3/src/dot-screen.js';
+  import { dotScreen } from 'https://cdn.jsdelivr.net/npm/dot-screen@0.4/src/dot-screen.js';
 </script>
 ```
 
 ## Try it
 
-Live: [demo](https://jonibach.github.io/dot-screen/demo/) and
-[the HTML element](https://jonibach.github.io/dot-screen/demo/element.html).
+Live: [demo](https://jonibach.github.io/dot-screen/demo/),
+[the HTML element](https://jonibach.github.io/dot-screen/demo/element.html) and
+[a site built from one JSON file](https://jonibach.github.io/dot-screen/demo/site.html).
 
 To run it yourself:
 
 ```sh
 npm run demo        # then open http://127.0.0.1:8080/demo/
                     # and http://127.0.0.1:8080/demo/element.html
+                    # and http://127.0.0.1:8080/demo/site.html
 ```
 
 The demo starts with a generated animation. Open or drop in an image, a GIF or
@@ -72,7 +78,7 @@ Load the element module once and the `<dot-screen>` element works in any HTML,
 with no script of your own:
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/dot-screen@0.3/src/dot-screen-element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/dot-screen@0.4/src/dot-screen-element.js"></script>
 
 <dot-screen src="clip.mp4" mode="size" cell="5"></dot-screen>
 <dot-screen for="my-video" mode="dither" color="#7CFC9A"></dot-screen>
@@ -338,6 +344,157 @@ time, which is slower than its single-colour drawing.
 | `toSVG()` | returns the current dots as the text of an SVG file |
 | `grid` | `{ cols, rows, dots }` for the current size |
 | `running`, `renderer`, `options`, `element` | the current state |
+
+## Whole pages
+
+There are three layers, and each works without the one above it:
+
+| Layer | Import | What it is |
+|---|---|---|
+| Engine | `dot-screen` | turns any picture into a grid of circles (everything above) |
+| Components | `dot-screen/ui` | custom elements that draw a page in dots |
+| Constructor | `dot-screen/site` | builds those components from JSON |
+
+All of it is plain JavaScript with no dependencies and no build step. The
+components are custom elements, the browser's own component system, so they
+work in a bare HTML page and inside any framework.
+
+### Components
+
+```html
+<script type="module" src="https://cdn.jsdelivr.net/npm/dot-screen@0.4/src/dot-ui.js"></script>
+
+<dot-page theme="paper" pitch="3" pitch-narrow="2">
+  <dot-heading>Loch Ness Tours</dot-heading>
+  <dot-image src="loch.jpg" alt="The loch at sunset"></dot-image>
+  <dot-text>Daily sailings from Fort Augustus.</dot-text>
+  <dot-button href="#book">Book</dot-button>
+</dot-page>
+```
+
+The page stays ordinary HTML. The browser lays it out with your CSS, links
+and buttons are real ones that work with the keyboard, and the words stay in
+the page for screen readers and search engines. What you see is drawn by one
+dot screen that covers the window. Every component paints into the same grid,
+which is fixed to the document, so the dots line up across the page and scroll
+with it.
+
+| Element | Attributes | Is |
+|---|---|---|
+| `<dot-page>` | `theme`, `pitch`, `pitch-narrow`, `color`, `paper`, `mode`, `color-mode`, `dot-size`, `min-size`, `invert` | the root: it owns the screen and the theme |
+| `<dot-heading>` | `level`, and those of `<dot-text>` | a heading; levels 1 to 3 are set larger |
+| `<dot-text>` | `scale`, `align`, `speed`, `cursor`, `backdrop`, `margin` | a block of text; a blank line starts a paragraph |
+| `<dot-image>` | `src`, `alt`, `ratio`, `fit` | a picture, or a video if `src` is one |
+| `<dot-button>` | `href`, `target`, `scale`, `current`, `disabled` | a button, or with `href` a link; it fills on hover and focus |
+| `<dot-rule>` | `dashed`, `weight` | a line across |
+| `<dot-panel>` | `dashed` | a box with a border of dots |
+
+The themes are `led` (white on black), `paper` (ink on cream), `amber` and
+`terminal`; `color` and `paper` override their colours. `pitch-narrow` is the
+pitch used on windows under 600 pixels wide. Text is set at its `scale` or the
+largest size below it that fits the width, so headings shrink on a phone. In
+CSS, `var(--dot)` is the pitch, for spacing in whole dots.
+
+The elements are live: change an attribute or the text inside one and the page
+redraws. To make a component of your own, extend `DotPart` and give it
+`layout()` and `paintDots({ base, over, cols, rows })`, which draws at one
+pixel per dot: on `base` for pictures, and on `over` in white for dots and
+black for gaps.
+
+### A site from JSON
+
+```js
+import { dotSite } from 'dot-screen/site';
+
+dotSite(document.body, {
+  theme: { preset: 'paper', pitch: 3, pitchNarrow: 2 },
+  nav: [{ text: 'Home', to: 'home' }, { text: 'Book', to: 'book' }],
+  pages: {
+    home: [
+      { type: 'heading', text: 'Loch Ness Tours' },
+      { type: 'image', src: 'loch.jpg', alt: 'The loch at sunset' },
+      { type: 'text', text: 'Daily sailings from Fort Augustus.' },
+      { type: 'button', text: 'Book', to: 'book' },
+    ],
+    book: [{ type: 'heading', text: 'Book a sailing' }],
+  },
+});
+```
+
+Each block becomes one component, so JSON and HTML can do the same things.
+
+| Block | Settings |
+|---|---|
+| `heading` | `text`, `level`, `scale`, `align`, `speed`, `cursor` |
+| `text` | `text`, `scale`, `align`, `speed`, `cursor`, `backdrop`, `margin` |
+| `image` | `src`, `alt`, `ratio`, `fit` |
+| `button` | `text`, and what it does (below), `scale`, `disabled` |
+| `rule` | `dashed`, `weight` |
+| `panel` | `blocks`, `dashed` |
+| `row` | `blocks`: side by side, wrapping on narrow screens |
+| `spacer` | `size` in dots |
+
+Any block can have an `id`, and `hidden: true` to start hidden.
+
+A button does one of a small fixed set of things:
+
+| Setting | Does |
+|---|---|
+| `to: 'book'` | goes to that page |
+| `href: 'https://…'` | opens a web address (`newTab: true` for a new tab) |
+| `show`, `hide`, `toggle` | shows or hides the block with that `id` |
+| `action: 'name'` | tells your script, and does nothing itself |
+
+- **Pages** are kept in the address as `#/book`, so the back button works and
+  no server set-up is needed. `nav` is a row of buttons shown on every page.
+- **Text is never read as HTML**, and addresses may only be `http`, `https`,
+  `mailto` or `tel` (plus `data` and `blob` for pictures), so JSON from
+  somewhere you do not control cannot run script.
+- **Mistakes are reported** when the site is built, with their place:
+  `dotSite: pages.home[2] (button): "text" is needed`.
+- **Editors can check it**: `schema/dot-site.schema.json` is a JSON Schema for
+  the format.
+
+`dotSite` returns `{ element, page, pages, go(name), update(json), destroy() }`.
+
+### Behaviour in script
+
+JSON holds content; behaviour stays in ordinary script, in two ways.
+
+A button with an `action` sends an event:
+
+```js
+site.element.addEventListener('dot-action', (event) => {
+  if (event.detail.name === 'count') counter.textContent = `Count: ${++count}`;
+});
+```
+
+And `defineBlock` adds a block type of your own, built by your code and then
+placed from the JSON like any other:
+
+```js
+import { defineBlock } from 'dot-screen/site';
+
+defineBlock('clock', () => {
+  const clock = document.createElement('dot-text');
+  setInterval(() => (clock.textContent = new Date().toLocaleTimeString()), 1000);
+  return clock;
+});
+// in the JSON: { "type": "clock" }
+```
+
+`demo/site.html` and `demo/site.json` are a three-page example using both.
+
+### Limits of this first version
+
+- One `<dot-page>` to a document, and one shading mode and colour mode for
+  the whole page.
+- Text inside a component is plain: a link is a `<dot-button>`, not a word in
+  a sentence.
+- Pictures must be on the same site or served with CORS headers.
+- A page built from JSON is empty until the script runs, so search engines
+  that do not run scripts see nothing.
+- There are no form fields yet.
 
 ## How it works
 

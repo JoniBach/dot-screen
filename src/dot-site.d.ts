@@ -1,0 +1,74 @@
+import type { DotPage } from './dot-ui.js';
+
+export interface SiteTheme {
+  preset?: 'led' | 'paper' | 'amber' | 'terminal';
+  pitch?: number;
+  /** The pitch on windows under 600 pixels wide. */
+  pitchNarrow?: number;
+  color?: string;
+  paper?: string;
+  invert?: boolean;
+  mode?: 'size' | 'opacity' | 'threshold' | 'dither';
+  colorMode?: 'mono' | 'picture';
+  dotSize?: number;
+  minSize?: number;
+  /** Widest the content goes, in CSS pixels. Default 960. */
+  width?: number;
+}
+
+export interface Block {
+  type: string;
+  id?: string;
+  hidden?: boolean;
+  [setting: string]: unknown;
+}
+
+export interface SiteJson {
+  title?: string;
+  theme?: SiteTheme;
+  /** Buttons shown at the top of every page. */
+  nav?: Array<Omit<Block, 'type'>>;
+  /** The page shown first. Default: the first one. */
+  start?: string;
+  pages?: Record<string, Block[]>;
+  /** For a site of one page, in place of `pages`. */
+  blocks?: Block[];
+}
+
+export interface ActionDetail {
+  name: string;
+  block: Block;
+  element: HTMLElement;
+  site: Site;
+}
+
+export interface Site {
+  readonly element: DotPage;
+  readonly page: string;
+  readonly pages: string[];
+  go(name: string, options?: { scroll?: boolean }): Site;
+  update(json: SiteJson): Site;
+  destroy(): void;
+}
+
+export interface BlockTools {
+  /** Build child blocks; `path` says where they are in the JSON. */
+  build(blocks: Block[], path: string): DocumentFragment;
+  path: string;
+  site: Site;
+}
+
+/** Build a site in `target` from JSON. */
+export function dotSite(
+  target: Element,
+  json: SiteJson,
+  options?: { onAction?: (detail: ActionDetail) => void; hash?: boolean },
+): Site;
+
+/** Add a block type, or replace one. */
+export function defineBlock(type: string, build: (block: Block, tools: BlockTools) => Node): void;
+
+/** The block types that can be used now. */
+export function blockTypes(): string[];
+
+export default dotSite;

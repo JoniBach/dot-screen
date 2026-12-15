@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a55"/>
+      <stop offset="0.55" stop-color="#d9788a"/>
+      <stop offset="1" stop-color="#ffd9a0"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fffbe6"/>
+      <stop offset="0.35" stop-color="#ffe9a8"/>
+      <stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2b98f"/>
+      <stop offset="0.5" stop-color="#4c5f8f"/>
+      <stop offset="1" stop-color="#101a36"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="330" fill="url(#sky)"/>
+  <circle cx="640" cy="250" r="190" fill="url(#sun)"/>
+  <circle cx="640" cy="250" r="46" fill="#fffbe6"/>
+  <path d="M0 300 L120 215 L220 262 L330 170 L470 270 L560 235 L700 292 L820 228 L960 285 L960 340 L0 340Z" fill="#3a3560"/>
+  <path d="M0 322 L160 268 L300 306 L430 250 L600 318 L760 276 L960 318 L960 345 L0 345Z" fill="#221f3d"/>
+  <rect y="330" width="960" height="210" fill="url(#water)"/>
+  <g fill="#fff3cf" opacity="0.8">
+    <rect x="560" y="344" width="160" height="5"/>
+    <rect x="585" y="364" width="110" height="5"/>
+    <rect x="540" y="388" width="200" height="6"/>
+    <rect x="600" y="416" width="90" height="6"/>
+    <rect x="565" y="448" width="150" height="7"/>
+  </g>
+  <path d="M250 430 q30 -46 62 -8 q24 -30 46 0 q22 -26 44 2 l-10 14 h-150z" fill="#0b1024"/>
+  <path d="M236 404 q-6 -34 16 -44 q20 -6 26 10 l-14 4 q-10 4 -6 34z" fill="#0b1024"/>
+</svg>

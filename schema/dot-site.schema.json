@@ -1,0 +1,545 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jonibach.github.io/dot-screen/schema/dot-site.schema.json",
+  "title": "dot-site",
+  "description": "A one-page app built by dotSite() from the dot-ui components. Block types added with defineBlock() are also allowed.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string",
+      "description": "The title of the browser tab."
+    },
+    "theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "enum": [
+            "led",
+            "paper",
+            "amber",
+            "terminal"
+          ]
+        },
+        "pitch": {
+          "type": "number",
+          "minimum": 1.5,
+          "description": "CSS pixels between dot centres. Default 3."
+        },
+        "pitchNarrow": {
+          "type": "number",
+          "minimum": 1.5,
+          "description": "The pitch on windows under 600 pixels wide."
+        },
+        "color": {
+          "type": "string",
+          "description": "Dot colour."
+        },
+        "paper": {
+          "type": "string",
+          "description": "Page colour."
+        },
+        "invert": {
+          "type": "boolean",
+          "description": "True when dots are dark ink on a light page."
+        },
+        "mode": {
+          "enum": [
+            "size",
+            "opacity",
+            "threshold",
+            "dither"
+          ]
+        },
+        "colorMode": {
+          "enum": [
+            "mono",
+            "picture"
+          ]
+        },
+        "dotSize": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "minSize": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "width": {
+          "type": "number",
+          "description": "Widest the content goes, in CSS pixels. Default 960."
+        }
+      }
+    },
+    "nav": {
+      "type": "array",
+      "description": "Buttons shown at the top of every page.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The label."
+          },
+          "to": {
+            "type": "string",
+            "description": "The name of a page to go to."
+          },
+          "href": {
+            "type": "string",
+            "description": "A web address to open (http, https, mailto or tel)."
+          },
+          "newTab": {
+            "type": "boolean",
+            "description": "Open href in a new tab."
+          },
+          "show": {
+            "type": "string",
+            "description": "The id of a block to show."
+          },
+          "hide": {
+            "type": "string",
+            "description": "The id of a block to hide."
+          },
+          "toggle": {
+            "type": "string",
+            "description": "The id of a block to show or hide in turn."
+          },
+          "action": {
+            "type": "string",
+            "description": "A name sent to your script in a dot-action event."
+          },
+          "scale": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "start": {
+      "type": "string",
+      "description": "The page shown first. Default: the first one."
+    },
+    "pages": {
+      "type": "object",
+      "description": "Named pages, each a list of blocks.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/block"
+        }
+      },
+      "minProperties": 1
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/block"
+      },
+      "description": "For a site of one page, in place of pages."
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "pages"
+      ]
+    },
+    {
+      "required": [
+        "blocks"
+      ]
+    }
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "block": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/heading"
+        },
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/image"
+        },
+        {
+          "$ref": "#/$defs/button"
+        },
+        {
+          "$ref": "#/$defs/rule"
+        },
+        {
+          "$ref": "#/$defs/panel"
+        },
+        {
+          "$ref": "#/$defs/row"
+        },
+        {
+          "$ref": "#/$defs/spacer"
+        },
+        {
+          "$ref": "#/$defs/custom"
+        }
+      ]
+    },
+    "heading": {
+      "type": "object",
+      "description": "A heading.",
+      "properties": {
+        "type": {
+          "const": "heading"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "text": {
+          "type": "string",
+          "description": "The words. A blank line starts a new paragraph."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Largest size, in dots per font pixel. It shrinks to fit narrow screens."
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Characters printed per second; 0 shows the text at once."
+        },
+        "cursor": {
+          "type": "boolean",
+          "description": "A blinking block after the last printed character."
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "text": {
+      "type": "object",
+      "description": "A block of text.",
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "text": {
+          "type": "string",
+          "description": "The words. A blank line starts a new paragraph."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Largest size, in dots per font pixel. It shrinks to fit narrow screens."
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Characters printed per second; 0 shows the text at once."
+        },
+        "cursor": {
+          "type": "boolean",
+          "description": "A blinking block after the last printed character."
+        },
+        "backdrop": {
+          "enum": [
+            "outline",
+            "box",
+            "none"
+          ]
+        },
+        "margin": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "image": {
+      "type": "object",
+      "description": "A picture or a video.",
+      "properties": {
+        "type": {
+          "const": "image"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "src": {
+          "type": "string",
+          "description": "A picture or video on the same site, or one served with CORS headers."
+        },
+        "alt": {
+          "type": "string",
+          "description": "What the picture shows, for people who cannot see it."
+        },
+        "ratio": {
+          "type": "string",
+          "description": "Width to height, as 16/9."
+        },
+        "fit": {
+          "enum": [
+            "cover",
+            "contain"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "src"
+      ],
+      "additionalProperties": false
+    },
+    "button": {
+      "type": "object",
+      "description": "A button or a link.",
+      "properties": {
+        "type": {
+          "const": "button"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "text": {
+          "type": "string",
+          "description": "The label."
+        },
+        "to": {
+          "type": "string",
+          "description": "The name of a page to go to."
+        },
+        "href": {
+          "type": "string",
+          "description": "A web address to open (http, https, mailto or tel)."
+        },
+        "newTab": {
+          "type": "boolean",
+          "description": "Open href in a new tab."
+        },
+        "show": {
+          "type": "string",
+          "description": "The id of a block to show."
+        },
+        "hide": {
+          "type": "string",
+          "description": "The id of a block to hide."
+        },
+        "toggle": {
+          "type": "string",
+          "description": "The id of a block to show or hide in turn."
+        },
+        "action": {
+          "type": "string",
+          "description": "A name sent to your script in a dot-action event."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "rule": {
+      "type": "object",
+      "description": "A line across.",
+      "properties": {
+        "type": {
+          "const": "rule"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "dashed": {
+          "type": "boolean"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "panel": {
+      "type": "object",
+      "description": "A box with a border round its blocks.",
+      "properties": {
+        "type": {
+          "const": "panel"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "dashed": {
+          "type": "boolean"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "row": {
+      "type": "object",
+      "description": "Blocks side by side, wrapping on narrow screens.",
+      "properties": {
+        "type": {
+          "const": "row"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "spacer": {
+      "type": "object",
+      "description": "Empty space.",
+      "properties": {
+        "type": {
+          "const": "spacer"
+        },
+        "id": {
+          "type": "string",
+          "description": "A name for the block, so that a button can show or hide it."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Start hidden."
+        },
+        "size": {
+          "type": "number",
+          "description": "Height in dots. Default 8."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "custom": {
+      "type": "object",
+      "description": "A block type added with defineBlock().",
+      "properties": {
+        "type": {
+          "type": "string",
+          "not": {
+            "enum": [
+              "heading",
+              "text",
+              "image",
+              "button",
+              "rule",
+              "panel",
+              "row",
+              "spacer"
+            ]
+          }
+        }
+      },
+      "required": [
+        "type"
+      ]
+    }
+  }
+}

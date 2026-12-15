@@ -1,0 +1,345 @@
+/**
+ * dot-site: build a whole one-page app from JSON.
+ *
+ *   import { dotSite } from './dot-site.js';
+ *   const site = dotSite(document.body, {
+ *     theme: { preset: 'paper', pitch: 3 },
+ *     pages: {
+ *       home: [
+ *         { type: 'heading', text: 'Loch Ness Tours' },
+ *         { type: 'button', text: 'Book', to: 'book' },
+ *       ],
+ *       book: [{ type: 'heading', text: 'Book a sailing' }],
+ *     },
+ *   });
+ *
+ * The JSON is shorthand for the dot-ui components and nothing more: each block
+ * becomes one element. Behaviour stays in script: give a button an `action`
+ * and listen for the `dot-action` event, or add a block type of your own with
+ * defineBlock().
+ */
+import './dot-ui.js';
+
+const STYLE_ID = 'dot-site-style';
+const STYLE =
+  '.dot-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:calc(var(--dot,3px)*8);' +
+  'margin:0 0 calc(var(--dot,3px)*6)}' +
+  '.dot-row>*{flex:1 1 calc(var(--dot,3px)*90);min-width:0;margin-bottom:0}' +
+  '.dot-row>dot-button{flex:0 0 auto;margin:0}' +
+  '.dot-nav{gap:calc(var(--dot,3px)*4);margin-bottom:calc(var(--dot,3px)*12)}' +
+  '.dot-spacer{height:calc(var(--dot,3px)*var(--dots,8))}' +
+  'dot-page [hidden]{display:none!important}';
+
+const blocks = new Map();
+const SAFE_LINKS = new Set(['http:', 'https:', 'mailto:', 'tel:']);
+const SAFE_MEDIA = new Set(['http:', 'https:', 'data:', 'blob:']);
+
+class SiteError extends Error {
+  constructor(path, message) {
+    super(`dotSite: ${path}: ${message}`);
+    this.name = 'DotSiteError';
+    this.path = path;
+  }
+}
+
+/**
+ * Add a block type, or replace one. `build(block, tools)` returns an element.
+ * `tools.build(list)` builds child blocks, `tools.path` says where the block
+ * is in the JSON, and `tools.site` is the running site.
+ */
+export function defineBlock(type, build) {
+  if (typeof type !== 'string' || !type) throw new TypeError('defineBlock: a type name is needed');
+  if (typeof build !== 'function') throw new TypeError('defineBlock: a build function is needed');
+  blocks.set(type, build);
+}
+
+/** The block types that can be used now. */
+export function blockTypes() {
+  return [...blocks.keys()];
+}
+
+// ---- checking -----------------------------------------------------------------
+
+function need(block, key, kind, path) {
+  const value = block[key];
+  if (value === undefined || value === null || value === '') {
+    throw new SiteError(path, `"${key}" is needed`);
+  }
+  if (typeof value !== kind) throw new SiteError(path, `"${key}" must be a ${kind}`);
+  return value;
+}
+
+function safeUrl(value, allowed, path, key) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new SiteError(path, `"${key}" must be a web address`);
+  }
+  let url;
+  try {
+    url = new URL(value, document.baseURI);
+  } catch {
+    throw new SiteError(path, `"${key}" is not a web address: ${value}`);
+  }
+  if (!allowed.has(url.protocol)) {
+    throw new SiteError(path, `"${key}" may not be a ${url.protocol} address`);
+  }
+  return value;
+}
+
+/** Copy the simple settings of a block onto an element as attributes. */
+function settings(element, block, names) {
+  for (const name of names) {
+    const value = block[name];
+    if (value === undefined || value === null || value === false) continue;
+    const attribute = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+    element.setAttribute(attribute, value === true ? '' : String(value));
+  }
+  return element;
+}
+
+// ---- the built-in blocks --------------------------------------------------------
+
+defineBlock('heading', (block, { path }) => {
+  const element = document.createElement('dot-heading');
+  element.textContent = need(block, 'text', 'string', path);
+  return settings(element, block, ['level', 'scale', 'align', 'speed', 'cursor']);
+});
+
+defineBlock('text', (block, { path }) => {
+  const element = document.createElement('dot-text');
+  element.textContent = need(block, 'text', 'string', path);
+  return settings(element, block, ['scale', 'align', 'speed', 'cursor', 'backdrop', 'margin']);
+});
+
+defineBlock('image', (block, { path }) => {
+  const element = document.createElement('dot-image');
+  element.setAttribute('src', safeUrl(need(block, 'src', 'string', path), SAFE_MEDIA, path, 'src'));
+  return settings(element, block, ['alt', 'ratio', 'fit']);
+});
+
+defineBlock('button', (block, { path, site }) => {
+  const element = document.createElement('dot-button');
+  element.textContent = need(block, 'text', 'string', path);
+  settings(element, block, ['scale', 'disabled']);
+  if (block.to !== undefined) {
+    const name = need(block, 'to', 'string', path);
+    if (!site.pages.includes(name)) {
+      throw new SiteError(path, `"to" names a page that does not exist: ${name}`);
+    }
+    element.setAttribute('href', `#/${name}`);
+    element.dataset.page = name;
+  } else if (block.href !== undefined) {
+    element.setAttribute('href', safeUrl(block.href, SAFE_LINKS, path, 'href'));
+    if (block.newTab) element.setAttribute('target', '_blank');
+  }
+  for (const verb of ['show', 'hide', 'toggle']) {
+    if (block[verb] !== undefined) need(block, verb, 'string', path);
+  }
+  if (block.action !== undefined) need(block, 'action', 'string', path);
+  element.addEventListener('click', () => site.act(block, element));
+  return element;
+});
+
+defineBlock('rule', (block) =>
+  settings(document.createElement('dot-rule'), block, ['dashed', 'weight']),
+);
+
+defineBlock('panel', (block, { build, path }) => {
+  const element = settings(document.createElement('dot-panel'), block, ['dashed']);
+  element.append(build(block.blocks ?? [], `${path}.blocks`));
+  return element;
+});
+
+defineBlock('row', (block, { build, path }) => {
+  const element = document.createElement('div');
+  element.className = 'dot-row';
+  element.append(build(block.blocks ?? [], `${path}.blocks`));
+  return element;
+});
+
+defineBlock('spacer', (block) => {
+  const element = document.createElement('div');
+  element.className = 'dot-spacer';
+  if (Number.isFinite(Number(block.size))) element.style.setProperty('--dots', Number(block.size));
+  return element;
+});
+
+// ---- the site -------------------------------------------------------------------
+
+/**
+ * Build a site in `target` from `json`. Returns the running site:
+ *   element       the <dot-page>
+ *   page          the name of the page showing
+ *   pages         all the page names
+ *   go(name)      show a page
+ *   update(json)  build again from new JSON
+ *   destroy()     remove it
+ * @param {Element} target
+ * @param {object} json
+ * @param {{ onAction?: (detail: object) => void, hash?: boolean }} [options]
+ */
+export function dotSite(target, json, options = {}) {
+  if (!target || typeof target.append !== 'function') {
+    throw new TypeError('dotSite: the first argument must be an element to build in');
+  }
+  if (!document.getElementById(STYLE_ID)) {
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = STYLE;
+    document.head.append(style);
+  }
+
+  const root = document.createElement('dot-page');
+  const useHash = options.hash !== false;
+  let data = null;
+  let pages = {};
+  let current = '';
+
+  const site = {
+    element: root,
+    get page() {
+      return current;
+    },
+    get pages() {
+      return Object.keys(pages);
+    },
+    go,
+    act,
+    update,
+    destroy,
+  };
+
+  function build(list, path) {
+    if (!Array.isArray(list)) throw new SiteError(path, 'must be a list of blocks');
+    const fragment = document.createDocumentFragment();
+    list.forEach((block, index) => {
+      const at = `${path}[${index}]`;
+      if (!block || typeof block !== 'object' || Array.isArray(block)) {
+        throw new SiteError(at, 'a block must be an object with a "type"');
+      }
+      const make = blocks.get(block.type);
+      if (!make) {
+        throw new SiteError(
+          at,
+          `unknown block type "${block.type}". The types are: ${blockTypes().join(', ')}`,
+        );
+      }
+      const where = `${at} (${block.type})`;
+      const element = make(block, { build, path: where, site });
+      if (!(element instanceof Node)) throw new SiteError(where, 'the block built nothing');
+      if (element instanceof Element) {
+        if (block.id !== undefined) element.id = String(block.id);
+        if (block.hidden) element.hidden = true;
+      }
+      fragment.append(element);
+    });
+    return fragment;
+  }
+
+  /** Carry out what a button asks for. Links and pages are plain hrefs. */
+  function act(block, element) {
+    for (const verb of ['show', 'hide', 'toggle']) {
+      if (block[verb] === undefined) continue;
+      const other = root.querySelector(`#${CSS.escape(block[verb])}`);
+      if (other) other.hidden = verb === 'toggle' ? !other.hidden : verb === 'hide';
+    }
+    if (block.action !== undefined) {
+      const detail = { name: block.action, block, element, site };
+      root.dispatchEvent(new CustomEvent('dot-action', { detail, bubbles: true }));
+      options.onAction?.(detail);
+    }
+  }
+
+  function render(name) {
+    current = name;
+    const content = document.createDocumentFragment();
+    if (Array.isArray(data.nav) && data.nav.length) {
+      const nav = document.createElement('nav');
+      nav.className = 'dot-row dot-nav';
+      nav.append(build(data.nav.map((item) => ({ type: 'button', ...item })), 'nav'));
+      for (const button of nav.querySelectorAll('dot-button')) {
+        if (button.dataset.page === name) button.setAttribute('current', '');
+      }
+      content.append(nav);
+    }
+    content.append(build(pages[name], `pages.${name}`));
+    root.replaceChildren(content);
+    if (data.title) document.title = site.pages.length > 1 ? `${data.title}: ${name}` : data.title;
+    root.dispatchEvent(new CustomEvent('dot-page-change', { detail: { page: name, site }, bubbles: true }));
+  }
+
+  function fromHash() {
+    const name = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    return name in pages ? name : null;
+  }
+
+  function go(name, { scroll = true } = {}) {
+    if (!(name in pages)) throw new SiteError('go', `there is no page called "${name}"`);
+    if (useHash && fromHash() !== name) {
+      location.hash = `#/${encodeURIComponent(name)}`; // the hashchange event renders it
+      return site;
+    }
+    render(name);
+    if (scroll) scrollTo(0, 0);
+    return site;
+  }
+
+  function onHash() {
+    const name = fromHash();
+    if (name && name !== current) {
+      render(name);
+      scrollTo(0, 0);
+    }
+  }
+
+  function update(next) {
+    if (!next || typeof next !== 'object' || Array.isArray(next)) {
+      throw new SiteError('site', 'the site must be an object');
+    }
+    const nextPages = next.pages ?? (next.blocks ? { home: next.blocks } : null);
+    if (!nextPages || typeof nextPages !== 'object' || !Object.keys(nextPages).length) {
+      throw new SiteError('site', 'give "pages" (named lists of blocks) or "blocks" (one page)');
+    }
+    data = next;
+    pages = nextPages;
+
+    const theme = next.theme ?? {};
+    if (typeof theme !== 'object') throw new SiteError('theme', 'must be an object');
+    for (const name of ['theme', 'pitch', 'pitch-narrow', 'color', 'paper', 'mode', 'color-mode', 'dot-size', 'min-size', 'invert']) {
+      root.removeAttribute(name);
+    }
+    settings(root, { ...theme, theme: theme.preset }, [
+      'theme',
+      'pitch',
+      'pitchNarrow',
+      'color',
+      'paper',
+      'mode',
+      'colorMode',
+      'dotSize',
+      'minSize',
+    ]);
+    if (theme.invert !== undefined) root.setAttribute('invert', String(Boolean(theme.invert)));
+    if (theme.width) root.style.setProperty('--dot-width', `${Number(theme.width)}px`);
+
+    // Build every page once now, so that a mistake anywhere is reported at
+    // the start and not when someone first opens that page.
+    for (const name of Object.keys(pages)) build(pages[name], `pages.${name}`);
+    if (Array.isArray(next.nav)) build(next.nav.map((item) => ({ type: 'button', ...item })), 'nav');
+
+    const start = (useHash && fromHash()) || (current in pages ? current : null) || next.start;
+    render(start in pages ? start : Object.keys(pages)[0]);
+    return site;
+  }
+
+  function destroy() {
+    removeEventListener('hashchange', onHash);
+    root.remove();
+  }
+
+  update(json);
+  target.append(root);
+  if (useHash) addEventListener('hashchange', onHash);
+  return site;
+}
+
+export default dotSite;

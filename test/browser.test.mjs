@@ -794,6 +794,232 @@ await test('overlay: text and pictures laid over the picture', async (page) => {
   assert.deepEqual(out.element, { picture: true, over: true, alone: true });
 });
 
+await test('dot-ui: components share one grid fixed to the page', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    await import('/src/dot-ui.js');
+    const frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    document.body.style.cssText = 'margin:0;background:#000';
+    document.body.innerHTML = `
+      <dot-page pitch="4" style="padding:40px;--dot-width:600px">
+        <dot-heading level="2" id="h">Hi</dot-heading>
+        <dot-text id="t">I</dot-text>
+        <dot-text id="long">one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen</dot-text>
+        <dot-rule id="r"></dot-rule>
+        <dot-button id="link" href="#there">Go</dot-button>
+        <dot-button id="plain">Press</dot-button>
+        <dot-panel id="p"><dot-text>In a box</dot-text></dot-panel>
+        <div style="height:1500px"></div>
+      </dot-page>`;
+    const root = document.querySelector('dot-page');
+    const $ = (id) => document.getElementById(id);
+    await frames();
+
+    // where the lit dots are on the page, from the screen's SVG export
+    const canvas = root.shadowRoot.querySelector('canvas');
+    const lit = () => {
+      const shift = new DOMMatrix(getComputedStyle(canvas).transform);
+      const doc = new DOMParser().parseFromString(root.screen.toSVG(), 'image/svg+xml');
+      return [...doc.querySelectorAll('circle')].map((c) => [
+        Number(c.getAttribute('cx')) + shift.e,
+        Number(c.getAttribute('cy')) + shift.f,
+      ]);
+    };
+    const inside = (dots, element) => {
+      const box = element.getBoundingClientRect();
+      return dots.filter(([x, y]) => x > box.left && x < box.right && y > box.top && y < box.bottom).length;
+    };
+    const out = {};
+    out.kind = root.screen.renderer;
+    out.canvases = root.querySelectorAll('canvas').length + root.shadowRoot.querySelectorAll('canvas').length;
+    out.heading = [$('h').getAttribute('role'), $('h').getAttribute('aria-level'), $('h').source.options.scale];
+    out.textHeight = $('t').getBoundingClientRect().height; // one line: 9 dots of 4 pixels
+    out.longLines = $('long').source.lines.length;
+    out.longHeight = $('long').getBoundingClientRect().height;
+    const dots = lit();
+    out.I = inside(dots, $('t')); // the letter I has 11 dots
+    out.rule = inside(dots, $('r')); // 600 pixels wide: 150 dots
+    out.readable = $('long').textContent.startsWith('one two') && $('h').textContent === 'Hi';
+
+    // buttons are real controls
+    out.link = [$('link').control.tagName, $('link').control.getAttribute('href')];
+    out.plain = $('plain').control.tagName;
+    let clicks = 0;
+    $('plain').addEventListener('click', () => clicks++);
+    const before = inside(lit(), $('plain'));
+    $('plain').control.focus(); // keyboard focus fills the button with dots
+    $('plain').control.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    await frames();
+    const focused = inside(lit(), $('plain'));
+    $('plain').control.click();
+    out.button = { clicks, fills: focused > before * 2 };
+
+    // scrolling moves the dots with the page
+    const where = () => {
+      const box = $('t').getBoundingClientRect();
+      const mine = lit().filter(([x, y]) => x > box.left && x < box.right && y > box.top && y < box.bottom);
+      return { count: mine.length, dx: Math.min(...mine.map((d) => d[0])) - box.left, dy: Math.min(...mine.map((d) => d[1])) - box.top };
+    };
+    const top = where();
+    scrollTo(0, 37);
+    await frames();
+    const scrolled = where();
+    out.scroll = { same: scrolled.count === top.count, drift: Math.abs(scrolled.dy - top.dy) + Math.abs(scrolled.dx - top.dx) };
+
+    // changing the words and the theme
+    $('t').textContent = 'II';
+    root.setAttribute('theme', 'paper');
+    await frames();
+    out.changed = [inside(lit(), $('t')), root.screen.options.invert, getComputedStyle(root).backgroundColor];
+    root.setAttribute('pitch', '8');
+    await frames();
+    out.pitch = [$('t').getBoundingClientRect().height, root.screen.options.cell];
+    return out;
+  });
+  assert.equal(out.kind, 'webgl');
+  assert.equal(out.canvases, 1, 'one canvas draws the whole page');
+  assert.deepEqual(out.heading, ['heading', '2', 3]);
+  assert.equal(out.textHeight, 36);
+  assert.equal(out.longLines, 4, '150 dots across hold 25 characters a line');
+  assert.equal(out.longHeight, (4 * 10 - 1) * 4);
+  assert.equal(out.I, 11);
+  assert.equal(out.rule, 150);
+  assert.equal(out.readable, true);
+  assert.deepEqual(out.link, ['A', '#there']);
+  assert.equal(out.plain, 'BUTTON');
+  assert.deepEqual(out.button, { clicks: 1, fills: true });
+  assert.equal(out.scroll.same, true);
+  assert.ok(out.scroll.drift < 4.1, `dots stay within a cell of the text when scrolled: ${out.scroll.drift}`);
+  assert.deepEqual(out.changed, [22, true, 'rgb(244, 239, 230)']);
+  assert.deepEqual(out.pitch, [72, 8]);
+});
+
+await test('dot-site: a site from JSON, with pages, actions and checks', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { dotSite, defineBlock, blockTypes } = await import('/src/dot-site.js');
+    const frames = async (n = 3) => {
+      for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+    };
+    defineBlock('stamp', (block) => Object.assign(document.createElement('dot-text'), { textContent: `stamp ${block.n}`, className: 'stamp' }));
+    const json = {
+      title: 'Test',
+      theme: { preset: 'amber', pitch: 4, minSize: 0.1 },
+      nav: [{ text: 'Home', to: 'home' }, { text: 'Two', to: 'two' }],
+      pages: {
+        home: [
+          { type: 'heading', text: 'Welcome' },
+          { type: 'text', text: '<img src=x onerror=alert(1)> stays text', id: 'unsafe' },
+          { type: 'button', text: 'Toggle', toggle: 'note', id: 'toggle' },
+          { type: 'button', text: 'Ping', action: 'ping', id: 'ping' },
+          { type: 'button', text: 'Out', href: 'https://example.com/', newTab: true, id: 'out' },
+          { type: 'panel', id: 'note', hidden: true, blocks: [{ type: 'text', text: 'A note' }] },
+          { type: 'row', blocks: [{ type: 'stamp', n: 7 }, { type: 'rule' }] },
+        ],
+        two: [{ type: 'heading', text: 'Second' }, { type: 'button', text: 'Back', to: 'home', id: 'back' }],
+      },
+    };
+    const heard = [];
+    const site = dotSite(document.body, json, { onAction: (detail) => heard.push(detail.name) });
+    const root = site.element;
+    const $ = (id) => root.querySelector(`#${id}`);
+    await frames();
+    const out = { types: blockTypes().includes('stamp') };
+    out.start = [site.page, site.pages, document.title, root.getAttribute('theme'), root.pitch];
+    out.nav = [...root.querySelectorAll('nav dot-button')].map((b) => [b.textContent, b.getAttribute('href'), b.hasAttribute('current')]);
+    out.safeText = [$('unsafe').textContent.startsWith('<img'), root.querySelectorAll('img').length];
+    out.custom = root.querySelector('.stamp').textContent;
+    out.link = [$('out').control.href, $('out').control.target, $('out').control.rel];
+
+    $('toggle').control.click();
+    const shown = !$('note').hidden;
+    $('toggle').control.click();
+    out.toggle = [shown, $('note').hidden];
+    let event = '';
+    root.addEventListener('dot-action', (e) => (event = e.detail.name));
+    $('ping').control.click();
+    out.action = [event, heard];
+
+    // pages: a link changes the hash, and the hash changes the page
+    root.querySelectorAll('nav dot-button')[1].control.click();
+    await frames();
+    out.second = [site.page, location.hash, root.querySelector('dot-heading').textContent, document.title];
+    out.navNow = [...root.querySelectorAll('nav dot-button')].map((b) => b.hasAttribute('current'));
+    site.go('home');
+    await frames();
+    out.back = [site.page, location.hash];
+
+    // mistakes are reported with the place they are in
+    const fails = (change) => {
+      const copy = structuredClone(json);
+      change(copy);
+      try {
+        dotSite(document.createElement('div'), copy, { hash: false });
+        return 'no error';
+      } catch (error) {
+        return error.message;
+      }
+    };
+    out.errors = [
+      fails((j) => (j.pages.home[0].type = 'headline')),
+      fails((j) => delete j.pages.two[0].text),
+      fails((j) => (j.pages.home[4].href = 'javascript:alert(1)')),
+      fails((j) => (j.pages.two[1].to = 'nowhere')),
+      fails((j) => (j.pages.home[5].blocks[0] = { type: 'image', src: 'file:///etc/passwd' })),
+      fails((j) => delete j.pages),
+    ];
+
+    site.update({ blocks: [{ type: 'text', text: 'Only one page now' }] });
+    out.updated = [site.pages, root.querySelector('dot-text').textContent, root.hasAttribute('theme')];
+    site.destroy();
+    out.gone = document.querySelector('dot-page') === null;
+    return out;
+  });
+  assert.equal(out.types, true);
+  assert.deepEqual(out.start, ['home', ['home', 'two'], 'Test: home', 'amber', 4]);
+  assert.deepEqual(out.nav, [['Home', '#/home', true], ['Two', '#/two', false]]);
+  assert.deepEqual(out.safeText, [true, 0], 'text is never read as HTML');
+  assert.equal(out.custom, 'stamp 7');
+  assert.deepEqual(out.link, ['https://example.com/', '_blank', 'noopener']);
+  assert.deepEqual(out.toggle, [true, true]);
+  assert.deepEqual(out.action, ['ping', ['ping']]);
+  assert.deepEqual(out.second, ['two', '#/two', 'Second', 'Test: two']);
+  assert.deepEqual(out.navNow, [false, true]);
+  assert.deepEqual(out.back, ['home', '#/home']);
+  assert.match(out.errors[0], /pages\.home\[0\]: unknown block type "headline"\. The types are: heading, text,/);
+  assert.match(out.errors[1], /pages\.two\[0\] \(heading\): "text" is needed/);
+  assert.match(out.errors[2], /pages\.home\[4\] \(button\): "href" may not be a javascript: address/);
+  assert.match(out.errors[3], /pages\.two\[1\] \(button\): "to" names a page that does not exist: nowhere/);
+  assert.match(out.errors[4], /pages\.home\[5\] \(panel\)\.blocks\[0\] \(image\): "src" may not be a file: address/);
+  assert.match(out.errors[5], /give "pages"/);
+  assert.deepEqual(out.updated, [['home'], 'Only one page now', false]);
+  assert.equal(out.gone, true);
+});
+
+await test('example site: built from one JSON file', async (page) => {
+  await page.goto(`${base}/demo/site.html`);
+  await page.waitForFunction(() => window.site?.element?.screen);
+  await page.waitForTimeout(700);
+  const out = await page.evaluate(async () => {
+    const root = window.site.element;
+    const picture = root.querySelector('dot-image');
+    picture.scrollIntoView();
+    await new Promise((done) => setTimeout(done, 300));
+    const fills = new Set(root.screen.toSVG().match(/fill="#[0-9a-f]{6}"/g));
+    location.hash = '#/blocks';
+    await new Promise((done) => setTimeout(done, 300));
+    const clock = root.querySelector('dot-text[scale="3"]').textContent;
+    root.querySelectorAll('dot-button')[4].control.click(); // Count
+    return { colours: fills.size, page: window.site.page, clock, count: root.querySelector('#count').textContent };
+  });
+  assert.ok(out.colours > 50, `the picture is drawn in colour: ${out.colours} colours`);
+  assert.equal(out.page, 'blocks');
+  assert.match(out.clock, /^\d\d:\d\d:\d\d$/);
+  assert.equal(out.count, 'Count: 1');
+});
+
 await test('element demo page shows nine screens', async (page) => {
   await page.goto(`${base}/demo/element.html`);
   await page.waitForFunction(
