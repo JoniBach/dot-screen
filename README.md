@@ -11,6 +11,11 @@ Svelte or any other framework.
 
 ## Try it
 
+Live: [demo](https://jonibach.github.io/dot-screen/demo/) and
+[the HTML element](https://jonibach.github.io/dot-screen/demo/element.html).
+
+To run it yourself:
+
 ```sh
 npm run demo        # then open http://127.0.0.1:8080/demo/
                     # and http://127.0.0.1:8080/demo/element.html
