@@ -38,5 +38,13 @@
   "license": "MIT",
   "devDependencies": {
     "playwright-core": "^1.66.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JoniBach/dot-screen.git"
+  },
+  "homepage": "https://github.com/JoniBach/dot-screen#readme",
+  "bugs": {
+    "url": "https://github.com/JoniBach/dot-screen/issues"
   }
 }
