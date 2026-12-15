@@ -297,7 +297,7 @@ export function textSource(options = {}) {
           typeof OffscreenCanvas === 'function'
             ? new OffscreenCanvas(cols, rows)
             : Object.assign(document.createElement('canvas'), { width: cols, height: rows });
-        ctx = canvas.getContext('2d');
+        ctx = canvas.getContext('2d', { willReadFrequently: true }); // kept in ordinary memory: it is copied about a lot
         dirty = true;
       }
       if (lastTime !== null && shown < text.length && o.speed > 0 && now > lastTime) {

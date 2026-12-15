@@ -31,6 +31,7 @@ const LINE_ADVANCE = 10; // dots from one line to the next, at scale 1
 const LINE_HEIGHT = 9; // dots a line is tall, with its descenders
 const INK = '#fff'; // on the overlay: a full dot
 const CLEAR = '#000'; // on the overlay: no dot
+const LAYER = { willReadFrequently: true }; // the page's layers are read every frame
 
 const HTMLElementBase = globalThis.HTMLElement ?? class {};
 const makeCanvas = (width, height) =>
@@ -82,6 +83,8 @@ export class DotPage extends HTMLElementBase {
   #frameRequest = 0;
   #size = '';
   #pitchDrawn = 0;
+  #wideAt = 0; // the window's width when #tallest was last started
+  #tallest = 0; // the tallest the window has been at that width
   #colour = null; // whether the screen is in colour: the theme's wish, or any part's
   #onChange = () => {
     // Crossing the narrow width changes the pitch, and so every layout.
@@ -109,10 +112,17 @@ export class DotPage extends HTMLElementBase {
     this.#base = makeCanvas(1, 1);
     this.#over = makeCanvas(1, 1);
     this.#applyTheme();
+    // The two layers are kept in ordinary memory and their pixels handed
+    // straight to the screen: reading them back from the graphics card on
+    // every frame was the slowest thing the page did.
+    const pixels = (layer) => ({
+      animated: false,
+      frame: () => layer.getContext('2d', LAYER).getImageData(0, 0, layer.width, layer.height),
+    });
     this.#screen = dotScreen(this.#canvas, {
       ...this.#screenOptions(),
-      source: this.#base,
-      overlay: this.#over,
+      source: pixels(this.#base),
+      overlay: pixels(this.#over),
       animate: false,
       background: null,
     });
@@ -255,13 +265,22 @@ export class DotPage extends HTMLElementBase {
     const viewWidth = document.documentElement.clientWidth || innerWidth;
     const viewHeight = innerHeight;
 
+    // On a phone the window grows and shrinks as the address bar slides away
+    // and back. Size the canvas for the tallest the window has been at this
+    // width, so that scrolling does not resize it on every frame.
+    if (viewWidth !== this.#wideAt) {
+      this.#wideAt = viewWidth;
+      this.#tallest = 0;
+    }
+    this.#tallest = Math.max(this.#tallest, viewHeight);
+
     // The canvas is one cell bigger than the window, so it can slide by part
     // of a cell as the page scrolls.
-    const size = `${Math.ceil(viewWidth / pitch) + 1}x${Math.ceil(viewHeight / pitch) + 1}@${pitch}`;
+    const size = `${Math.ceil(viewWidth / pitch) + 1}x${Math.ceil(this.#tallest / pitch) + 1}@${pitch}`;
     if (size !== this.#size) {
       this.#size = size;
       this.#canvas.style.width = `${(Math.ceil(viewWidth / pitch) + 1) * pitch}px`;
-      this.#canvas.style.height = `${(Math.ceil(viewHeight / pitch) + 1) * pitch}px`;
+      this.#canvas.style.height = `${(Math.ceil(this.#tallest / pitch) + 1) * pitch}px`;
       screen.set({ cell: pitch });
     }
     const { cols, rows } = screen.grid;
@@ -281,7 +300,7 @@ export class DotPage extends HTMLElementBase {
       // cell. Once scrolling stops, ease it onto the nearest whole cell so
       // that everything at rest is sharp.
       const idle = now - this.#scrolledAt;
-      const ease = Math.min(1, Math.max(0, (idle - 120) / 200));
+      const ease = Math.min(1, Math.max(0, (idle - 60) / 140));
       const settle = ease * ease * (3 - 2 * ease);
       const at = (scroll) => scroll / pitch + (Math.round(scroll / pitch) - scroll / pitch) * settle;
       firstCol = at(scrollX);
@@ -293,8 +312,8 @@ export class DotPage extends HTMLElementBase {
       this.#canvas.style.transform = `translate(${firstCol * pitch - scrollX}px,${firstRow * pitch - scrollY}px)`;
     }
 
-    const base = this.#base.getContext('2d');
-    const over = this.#over.getContext('2d');
+    const base = this.#base.getContext('2d', LAYER);
+    const over = this.#over.getContext('2d', LAYER);
     base.clearRect(0, 0, cols, rows);
     over.clearRect(0, 0, cols, rows);
     // The screen is in colour if the theme says so, or any part asks for it.
@@ -328,16 +347,29 @@ export class DotPage extends HTMLElementBase {
       });
       const width = Math.max(1, Math.round(box.width / pitch));
       const height = Math.max(1, Math.round(box.height / pitch));
+      // Most parts draw inside their own box and need only be moved to it.
+      // One that might draw outside (a picture, a ticker) is clipped to it.
+      const clip = part.clips !== false;
       for (const layer of [base, over]) {
-        layer.save();
-        layer.translate(col, row);
-        layer.beginPath();
-        layer.rect(0, 0, width, height);
-        layer.clip();
+        if (clip) {
+          layer.save();
+          layer.translate(col, row);
+          layer.beginPath();
+          layer.rect(0, 0, width, height);
+          layer.clip();
+        } else {
+          layer.setTransform(1, 0, 0, 1, col, row);
+        }
       }
       part.paintDots({ base, over, cols: width, rows: height, now, pitch, place, colour });
-      base.restore();
-      over.restore();
+      for (const layer of [base, over]) {
+        if (clip) layer.restore();
+        else {
+          layer.setTransform(1, 0, 0, 1, 0, 0);
+          layer.globalAlpha = 1;
+          layer.globalCompositeOperation = 'source-over';
+        }
+      }
       if (part.animated) moving = true;
     }
     screen.render(now);
@@ -713,6 +745,11 @@ export class DotText extends DotPart {
     });
   }
 
+  /** Text is drawn inside its own box, so the page need not clip it. */
+  get clips() {
+    return false;
+  }
+
   /** Dots left clear down the left side. */
   get inset() {
     return 0;
@@ -771,7 +808,8 @@ export class DotImage extends DotPart {
   static observedAttributes = ['src', 'alt', 'ratio', 'fit', 'mode', 'color-mode', 'threshold', 'manual'];
 
   #media = null;
-  #work = null; // a canvas for changing the picture's pixels
+  #work = null; // the picture at one pixel per dot, scaled and shaded
+  #kept = ''; // what #work holds, for a still picture
 
   constructor() {
     super();
@@ -853,36 +891,43 @@ export class DotImage extends DotPart {
     const dither = mode === 'dither';
     const cut = mode === 'threshold';
     const grey = colour && !ownColour;
-    if (!dither && !cut && !grey) {
-      base.imageSmoothingQuality = 'high';
-      base.drawImage(media, (cols - w) / 2, (rows - h) / 2, w, h);
-      return;
-    }
+    const level = Math.min(1, Math.max(0, number(this.getAttribute('threshold'), 0.5))) * 255;
+
+    // A still picture is scaled (and shaded) once, at one pixel per dot, and
+    // kept: every frame after that only copies it in. A video is done afresh.
+    const still = media.tagName === 'IMG';
+    const key = `${media.currentSrc || media.src}|${cols}|${rows}|${cover}|${mode}|${grey}|${level}`;
     if (!this.#work || this.#work.width !== cols || this.#work.height !== rows) {
       this.#work = makeCanvas(cols, rows);
+      this.#kept = '';
     }
-    const g = this.#work.getContext('2d', { willReadFrequently: true });
-    g.clearRect(0, 0, cols, rows);
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(media, (cols - w) / 2, (rows - h) / 2, w, h);
-    let picture;
-    try {
-      picture = g.getImageData(0, 0, cols, rows);
-    } catch {
-      base.drawImage(media, (cols - w) / 2, (rows - h) / 2, w, h); // not readable: as it comes
-      return;
-    }
-    const data = picture.data;
-    const level = Math.min(1, Math.max(0, number(this.getAttribute('threshold'), 0.5))) * 255;
-    for (let y = 0, i = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++, i += 4) {
-        let value = (data[i] * 54 + data[i + 1] * 183 + data[i + 2] * 19) >> 8;
-        if (dither) value = value > BAYER4[(y & 3) * 4 + (x & 3)] ? 255 : 0;
-        else if (cut) value = value >= level ? 255 : 0;
-        data[i] = data[i + 1] = data[i + 2] = value;
+    if (!still || key !== this.#kept) {
+      const g = this.#work.getContext('2d', { willReadFrequently: true });
+      g.clearRect(0, 0, cols, rows);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(media, (cols - w) / 2, (rows - h) / 2, w, h);
+      this.#kept = still ? key : '';
+      if (dither || cut || grey) {
+        let picture = null;
+        try {
+          picture = g.getImageData(0, 0, cols, rows);
+        } catch {
+          // not readable (another site, without CORS): shown as it comes
+        }
+        if (picture) {
+          const data = picture.data;
+          for (let y = 0, at = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++, at += 4) {
+              let value = (data[at] * 54 + data[at + 1] * 183 + data[at + 2] * 19) >> 8;
+              if (dither) value = value > BAYER4[(y & 3) * 4 + (x & 3)] ? 255 : 0;
+              else if (cut) value = value >= level ? 255 : 0;
+              data[at] = data[at + 1] = data[at + 2] = value;
+            }
+          }
+          g.putImageData(picture, 0, 0);
+        }
       }
     }
-    g.putImageData(picture, 0, 0);
     base.drawImage(this.#work, 0, 0);
   }
 
@@ -957,6 +1002,10 @@ export class DotButton extends DotPart {
     return this.#control;
   }
 
+  get clips() {
+    return false; // it draws inside its own box
+  }
+
   #build() {
     const href = this.getAttribute('href');
     const disabled = this.hasAttribute('disabled');
@@ -1026,7 +1075,7 @@ export class DotButton extends DotPart {
     if (filled) {
       // A block of dots with the label cut out of it.
       const block = makeCanvas(cols, rows);
-      const g = block.getContext('2d');
+      const g = block.getContext('2d', LAYER);
       g.fillStyle = INK;
       g.fillRect(0, 0, cols, rows);
       g.globalCompositeOperation = 'destination-out';
@@ -1132,6 +1181,13 @@ function drawLine(layer, text, x, y, scale = 1, strength = 1) {
 /** A frame of ink one dot thick, `step` 2 for a dotted one. */
 function drawFrame(layer, x, y, cols, rows, step = 1) {
   layer.fillStyle = INK;
+  if (step === 1) {
+    layer.fillRect(x, y, cols, 1);
+    layer.fillRect(x, y + rows - 1, cols, 1);
+    layer.fillRect(x, y, 1, rows);
+    layer.fillRect(x + cols - 1, y, 1, rows);
+    return;
+  }
   for (let i = 0; i < cols; i += step) {
     layer.fillRect(x + i, y, 1, 1);
     layer.fillRect(x + i, y + rows - 1, 1, 1);
@@ -1145,7 +1201,7 @@ function drawFrame(layer, x, y, cols, rows, step = 1) {
 /** A solid block of ink with a line of text cut out of it. */
 function drawInverse(layer, text, x, y, cols, rows, textX, textY, scale = 1) {
   const block = makeCanvas(cols, rows);
-  const g = block.getContext('2d');
+  const g = block.getContext('2d', LAYER);
   g.fillStyle = INK;
   g.fillRect(0, 0, cols, rows);
   g.globalCompositeOperation = 'destination-out';
@@ -3023,7 +3079,7 @@ export class DotDialog extends DotPart {
   paintDots({ over, cols, rows, place }) {
     // Take out every other dot of the page behind.
     const weave = makeCanvas(2, 2);
-    const g = weave.getContext('2d');
+    const g = weave.getContext('2d', LAYER);
     g.fillStyle = CLEAR;
     g.fillRect(0, 0, 1, 1);
     g.fillRect(1, 1, 1, 1);

@@ -715,6 +715,11 @@ Chrome at 1280 × 720, the script time per frame was:
 | 100,000 | 9 ms |
 | 230,000 | 20 ms |
 
+A whole page drawn by `<dot-page>` took about 6 ms of script per frame while
+scrolling, on the same laptop at a phone's size (75,000 dots, in colour). A
+source can return an `ImageData` the size of the grid from `frame()`, which is
+used as it is with nothing copied: the quickest way to feed a screen.
+
 The Canvas 2D fallback is far slower: about 5 ms per thousand dots on the same
 laptop, so it suits grids of a few thousand dots.
 

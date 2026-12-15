@@ -13,11 +13,13 @@ export interface FrameSource {
   /**
    * Called for every frame with the time and the grid size. A picture of
    * exactly cols x rows pixels is shown one pixel per dot, with no scaling.
+   * It may also return an ImageData of that size, which is used as it is,
+   * with nothing copied: the quickest way to feed the screen.
    */
   frame(
     now: number,
     grid: { cols: number; rows: number; overlay: boolean },
-  ): CanvasImageSource | null | undefined;
+  ): CanvasImageSource | ImageData | null | undefined;
   animated?: boolean;
   close?(): void;
 }
