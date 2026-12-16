@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dot-screen examples</title>
+    <meta name="description" content="Things made with dot-screen: games and more, each a page of plain HTML and JavaScript." />
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+      }
+    </style>
+    <script type="module" src="../src/dot-ui.js"></script>
+  </head>
+  <body>
+    <dot-page pitch="3" pitch-narrow="2" min-size="0.1" cursor scrollbar>
+      <dot-header heading="dot-screen examples" href="./">
+        <dot-button href="../">Home</dot-button>
+        <dot-button href="https://github.com/JoniBach/dot-screen/tree/main/examples">Code</dot-button>
+      </dot-header>
+      <dot-heading>Examples</dot-heading>
+      <dot-text>
+        Things made with dot-screen. Each is a page of plain HTML and JavaScript with nothing to install: open its
+        source to see how it is done.
+      </dot-text>
+      <dot-heading level="2" scale="2">Games</dot-heading>
+      <dot-grid min="150">
+        <dot-card>
+          <dot-heading level="3" scale="2">Snake</dot-heading>
+          <dot-text>
+            The old phone game on a grid of dots. Swipe or use the arrow keys. The board is drawn at one pixel per
+            dot and handed to the screen as a picture.
+          </dot-text>
+          <dot-button href="games/snake/" icon="play">Play Snake</dot-button>
+        </dot-card>
+      </dot-grid>
+    </dot-page>
+  </body>
+</html>

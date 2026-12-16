@@ -2405,6 +2405,64 @@ await test('example site passes the audit at AAA, on a desk and on a phone', asy
   assert.deepEqual(found, []);
 });
 
+await test('examples: snake keeps its rules and plays on the dots', async (page) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(`${base}/examples/games/snake/`);
+  await page.waitForFunction(() => window.snake?.game);
+  const rules = await page.evaluate(async () => {
+    const { createGame } = await import('./snake.js');
+    const out = {};
+    // food always in the first free cell, so the game is the same every time
+    const game = createGame({ cols: 8, rows: 6, random: () => 0, length: 3 });
+    out.start = [game.snake.map((p) => `${p.x},${p.y}`).join(' '), game.direction, `${game.food.x},${game.food.y}`];
+    out.back = game.turn('left'); // straight back on itself
+    out.same = game.turn('right');
+    out.turns = [game.turn('up'), game.turn('left'), game.turn('down')]; // two are kept, the third is not
+    out.moved = [game.step(), game.direction, game.step(), game.direction];
+    // head is at 2,2 going left; go up the left side to the food at 0,0
+    game.step(); // 1,2
+    game.step(); // 0,2
+    game.turn('up');
+    game.step(); // 0,1
+    out.ate = [game.step(), game.score, game.snake.length, `${game.snake[0].x},${game.snake[0].y}`];
+    out.wall = [game.step(), game.over, game.step()];
+    // a snake that turns into itself dies
+    const coil = createGame({ cols: 10, rows: 10, random: () => 0.99, length: 5 });
+    for (const way of ['down', 'left', 'up']) {
+      coil.turn(way);
+      coil.step();
+    }
+    out.self = coil.over;
+    return out;
+  });
+  assert.deepEqual(rules.start, ['3,3 2,3 1,3', 'right', '0,0']);
+  assert.deepEqual([rules.back, rules.same, rules.turns], [false, false, [true, true, false]]);
+  assert.deepEqual(rules.moved, ['moved', 'up', 'moved', 'left']);
+  assert.deepEqual(rules.ate, ['ate', 1, 4, '0,0'], 'eating scores a point and grows the snake by one');
+  assert.deepEqual(rules.wall, ['dead', true, 'dead']);
+  assert.equal(rules.self, true);
+
+  // on the page: a key starts it, the snake is drawn in dots, and it ends at the wall
+  const lit = () => page.evaluate(() => (window.snake.screen.toSVG().match(/<circle/g) || []).length);
+  assert.equal(await page.evaluate(() => window.snake.state), 'ready');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForTimeout(300);
+  const playing = await page.evaluate(() => [window.snake.state, window.snake.game.direction]);
+  assert.deepEqual(playing, ['playing', 'up']);
+  assert.ok((await lit()) > 500, 'the board is drawn');
+  await page.keyboard.press(' ');
+  assert.equal(await page.evaluate(() => window.snake.state), 'paused');
+  await page.keyboard.press(' ');
+  await page.waitForFunction(() => window.snake.state === 'over', null, { timeout: 15000 });
+  assert.match(await page.evaluate(() => document.getElementById('status').textContent), /^Game over\. Score \d+\. Best \d+\.$/);
+  await page.keyboard.press(' ');
+  assert.equal(await page.evaluate(() => window.snake.state), 'playing', 'space plays again');
+
+  await page.goto(`${base}/examples/`);
+  await page.waitForFunction(() => document.querySelector('dot-page')?.screen);
+  assert.equal(await page.evaluate(() => document.querySelector('dot-button[href="games/snake/"]').control.getAttribute('href')), 'games/snake/');
+});
+
 await test('element demo page shows nine screens', async (page) => {
   await page.goto(`${base}/demo/element.html`);
   await page.waitForFunction(

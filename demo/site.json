@@ -206,6 +206,12 @@
         "type": "button",
         "text": "Picture and video demo",
         "href": "./"
+      },
+      {
+        "type": "button",
+        "text": "Play Snake",
+        "href": "../examples/games/snake/",
+        "icon": "play"
       }
     ],
     "blocks": [

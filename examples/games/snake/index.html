@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Snake in dots</title>
+    <meta name="description" content="Snake, drawn on a grid of dots with dot-screen. Swipe or use the arrow keys." />
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #020f07;
+        color: #7dff9b;
+        font: 16px/1.5 system-ui, sans-serif;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+        touch-action: none; /* swipes steer the snake and do not scroll the page */
+      }
+      /* Kept for screen readers and the keyboard, shown when focused. */
+      .unseen {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      button.unseen:focus-visible,
+      a.unseen:focus-visible {
+        position: fixed;
+        left: 12px;
+        top: 12px;
+        width: auto;
+        height: auto;
+        min-height: 44px;
+        padding: 0 16px;
+        clip-path: none;
+        font: inherit;
+        color: #020f07;
+        background: #7dff9b;
+        border: 0;
+        border-radius: 6px;
+        z-index: 2;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 class="unseen">Snake in dots</h1>
+    <p class="unseen" id="how">
+      Steer the snake to the food and do not hit the walls or yourself. Use the arrow keys or W, A, S and D, or swipe.
+      Space pauses. This is a game of sight: it has no version for screen readers.
+    </p>
+    <button class="unseen" id="play" type="button" aria-describedby="how">Start</button>
+    <a class="unseen" href="../../">All examples</a>
+    <p class="unseen" id="status" role="status" aria-live="polite"></p>
+    <canvas id="screen" role="img" aria-label="The game board"></canvas>
+
+    <script type="module">
+      import { dotScreen, textSource } from '../../../src/dot-screen.js';
+      import { createGame } from './snake.js';
+
+      const CELL = 4; // dots from one cell of the board to the next: three lit and a gap
+      const HUD = 12; // rows of dots kept at the top for the score
+      const canvas = document.getElementById('screen');
+      const status = document.getElementById('status');
+      const play = document.getElementById('play');
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // The picture is drawn at one pixel per dot: a grey is the size of a dot.
+      const board = document.createElement('canvas');
+      const pen = board.getContext('2d');
+      const hud = textSource({ scale: 1, wrap: false, backdrop: 'none', padding: 2 });
+      const message = textSource({ scale: 2, align: 'center', valign: 'middle', backdrop: 'box', margin: 3 });
+
+      let game = null;
+      let state = 'ready'; // ready, playing, paused, over
+      let best = 0;
+      try {
+        best = Number(localStorage.getItem('dot-snake:best')) || 0;
+      } catch {
+        // No storage: the best score lasts for this visit.
+      }
+      let last = 0; // when the snake last moved
+      let died = 0; // when it died, for the flash
+      let size = { cols: 0, rows: 0, left: 0, top: 0 };
+
+      const pitch = () => Math.max(3, Math.min(6, Math.round(innerWidth / 104)));
+      const screen = dotScreen(canvas, {
+        source: { frame: draw },
+        overlay: [hud, message],
+        cell: pitch(),
+        color: '#7dff9b',
+        background: '#020f07',
+        dotSize: 0.9,
+        minSize: 0.14, // every dot shows a little, so the grid is always there
+        transition: still ? 0 : 70,
+      });
+      addEventListener('resize', () => screen.set({ cell: pitch() }));
+
+      /** A board to fit the screen. A new size starts a new game. */
+      function fit(cols, rows) {
+        const across = Math.floor((cols - 2) / CELL);
+        const down = Math.floor((rows - HUD - 2) / CELL);
+        if (game && across === size.cols && down === size.rows) return;
+        size = {
+          cols: across,
+          rows: down,
+          left: Math.floor((cols - across * CELL) / 2),
+          top: HUD + Math.floor((rows - HUD - down * CELL) / 2),
+        };
+        message.set({ scale: cols >= 215 ? 2 : 1 }); // large words only where a line of them fits
+        reset('ready');
+      }
+
+      function reset(next) {
+        game = createGame({ cols: size.cols, rows: size.rows });
+        state = next;
+        last = performance.now();
+        say();
+      }
+
+      /** Put the words on the screen and tell screen readers what happened. */
+      function say(event) {
+        hud.set({ text: `SCORE ${game.score}   BEST ${best}` });
+        const touch = matchMedia('(pointer: coarse)').matches;
+        const texts = {
+          ready: `SNAKE\n\n${touch ? 'SWIPE TO STEER\nTAP TO START' : 'ARROW KEYS STEER\nSPACE TO START'}`,
+          playing: '',
+          paused: 'PAUSED',
+          over: `GAME OVER\nSCORE ${game.score}\n\n${touch ? 'TAP' : 'SPACE'} TO PLAY AGAIN`,
+        };
+        message.set({ text: texts[state] });
+        play.textContent = state === 'playing' ? 'Pause' : state === 'over' ? 'Play again' : 'Start';
+        if (event === 'ate') status.textContent = `Score ${game.score}`;
+        if (event === 'dead') status.textContent = `Game over. Score ${game.score}. Best ${best}.`;
+        if (event === 'paused') status.textContent = 'Paused';
+      }
+
+      /** Start, pause, carry on or play again: the one button of the game. */
+      function press() {
+        if (state === 'playing') {
+          state = 'paused';
+          say('paused');
+        } else {
+          if (state === 'over') reset('playing');
+          state = 'playing';
+          last = performance.now();
+          say();
+        }
+      }
+
+      function steer(direction) {
+        if (state === 'ready') press();
+        if (state === 'playing') game.turn(direction);
+      }
+
+      /** Moves a second: quicker as the snake grows. */
+      const speed = () => Math.min(14, 6.5 + game.score * 0.2);
+
+      function advance(now) {
+        if (state !== 'playing') return;
+        // After a long pause (a hidden tab) do not make up for lost time.
+        if (now - last > 500) last = now;
+        while (now - last >= 1000 / speed()) {
+          last += 1000 / speed();
+          const result = game.step();
+          if (result === 'ate') say('ate');
+          if (result === 'dead' || game.over) {
+            state = 'over';
+            died = now;
+            if (game.score > best) {
+              best = game.score;
+              try {
+                localStorage.setItem('dot-snake:best', String(best));
+              } catch {
+                // Not kept.
+              }
+            }
+            say('dead');
+            break;
+          }
+        }
+      }
+
+      /** One frame: the board as a picture of cols by rows greys. */
+      function draw(now, { cols, rows }) {
+        if (board.width !== cols || board.height !== rows) {
+          board.width = cols;
+          board.height = rows;
+        }
+        fit(cols, rows);
+        advance(now);
+        const { left, top } = size;
+        const grey = (level) => `rgb(${level},${level},${level})`;
+        pen.fillStyle = '#000';
+        pen.fillRect(0, 0, cols, rows);
+
+        // The wall: a line of dots round the board.
+        pen.fillStyle = grey(120);
+        pen.fillRect(left - 1, top - 1, size.cols * CELL + 1, 1);
+        pen.fillRect(left - 1, top + size.rows * CELL - 1, size.cols * CELL + 1, 1);
+        pen.fillRect(left - 1, top - 1, 1, size.rows * CELL + 1);
+        pen.fillRect(left + size.cols * CELL - 1, top - 1, 1, size.rows * CELL + 1);
+
+        // The food beats like a heart.
+        if (game.food) {
+          const beat = still ? 1 : 0.5 + 0.5 * Math.sin(now / 160);
+          const x = left + game.food.x * CELL;
+          const y = top + game.food.y * CELL;
+          pen.fillStyle = grey(Math.round(110 + 80 * beat));
+          pen.fillRect(x, y, 3, 3);
+          pen.fillStyle = grey(255);
+          pen.fillRect(x + 1, y + 1, 1, 1);
+        }
+
+        // The snake: bright at the head, fainter to the tail, and joined up.
+        const flash = state === 'over' && !still && now - died < 900 && Math.floor((now - died) / 150) % 2 === 0;
+        game.snake.forEach((part, index) => {
+          const level = flash ? 70 : Math.round(255 - (130 * index) / Math.max(1, game.snake.length - 1));
+          pen.fillStyle = grey(index === 0 ? 255 : level);
+          const x = left + part.x * CELL;
+          const y = top + part.y * CELL;
+          pen.fillRect(x, y, 3, 3);
+          const before = game.snake[index - 1];
+          if (before) {
+            // Fill the gap between this part and the one ahead of it.
+            pen.fillRect(x + (before.x - part.x > 0 ? 3 : before.x - part.x < 0 ? -1 : 0),
+              y + (before.y - part.y > 0 ? 3 : before.y - part.y < 0 ? -1 : 0),
+              before.x === part.x ? 3 : 1,
+              before.y === part.y ? 3 : 1);
+          }
+        });
+        return board;
+      }
+
+      // ---- the keyboard, the button and the finger ----
+
+      const KEYS = {
+        ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+        w: 'up', s: 'down', a: 'left', d: 'right',
+      };
+      addEventListener('keydown', (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const direction = KEYS[event.key] ?? KEYS[event.key.toLowerCase()];
+        if (direction) {
+          event.preventDefault();
+          steer(direction);
+        } else if ((event.key === ' ' || event.key === 'Enter') && event.target !== play) {
+          event.preventDefault();
+          press();
+        }
+      });
+      play.addEventListener('click', press);
+
+      // A swipe steers, as often as the finger changes its mind; a tap is the button.
+      let from = null;
+      let swiped = false;
+      canvas.addEventListener('pointerdown', (event) => {
+        from = { x: event.clientX, y: event.clientY };
+        swiped = false;
+        canvas.setPointerCapture(event.pointerId);
+      });
+      canvas.addEventListener('pointermove', (event) => {
+        if (!from) return;
+        const dx = event.clientX - from.x;
+        const dy = event.clientY - from.y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
+        steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
+        from = { x: event.clientX, y: event.clientY };
+        swiped = true;
+      });
+      canvas.addEventListener('pointerup', () => {
+        if (from && !swiped) press();
+        from = null;
+      });
+      canvas.addEventListener('pointercancel', () => (from = null));
+      // Leaving the page pauses the game.
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && state === 'playing') press();
+      });
+
+      // For the tests, and for anyone curious in the console.
+      window.snake = { get game() { return game; }, get state() { return state; }, screen, press, steer };
+    </script>
+  </body>
+</html>
