@@ -1339,7 +1339,7 @@ await test('dot-ui: lists, forms, progress, details, charts and backdrop', async
     out.errors = [fails({ type: 'list', items: [] }), fails({ type: 'chart', values: ['a'] }), fails({ type: 'input' })];
     return out;
   });
-  assert.deepEqual(out.list, ['list', 'listitem', (4 * 10 - 1) * 4], 'two items on four lines of 23 characters');
+  assert.deepEqual(out.list, ['list', 'listitem', (4 * 10 - 1 + 5) * 4], 'two items on four lines of 23 characters, and half a line between them');
   assert.deepEqual(out.quote, ['blockquote', 36, true]);
   assert.deepEqual(out.badge, [(3 * 6 - 1 + 6) * 4, true]);
   assert.deepEqual(out.input, ['INPUT', 'Your name', (15 + 12) * 4]);

@@ -31,6 +31,7 @@ export const themes = {
 const SOLID_DOT = 1.3; // a dot this wide covers nearly all of its cell and joins its neighbours
 const GLYPH_ADVANCE = 6; // dots from one character to the next, at scale 1
 const LINE_ADVANCE = 10; // dots from one line to the next, at scale 1
+const ITEM_GAP = 5; // dots between one item of a list and the next, at scale 1
 const LINE_HEIGHT = 9; // dots a line is tall, with its descenders
 const INK = '#fff'; // on the overlay: a full dot
 const CLEAR = '#000'; // on the overlay: no dot
@@ -1769,7 +1770,7 @@ export class DotList extends DotPart {
 
   #source = textSource({ padding: 0, follow: false, backdrop: 'none', wrap: false });
   #watch = null;
-  #bullets = []; // the row each bullet sits on
+  #items = []; // { line, count }: the lines each item takes
   #cols = 0;
   #rows = 0;
   #scale = 1;
@@ -1803,35 +1804,42 @@ export class DotList extends DotPart {
     const lead = ordered ? String(items.length).length + 2 : 2; // "12. " or the bullet
     const perLine = Math.max(4, Math.floor((cols + scale) / (GLYPH_ADVANCE * scale)) - lead);
     const lines = [];
-    this.#bullets = [];
+    this.#items = [];
     items.forEach((item, index) => {
       if (item.getAttribute('role') !== 'listitem') item.setAttribute('role', 'listitem');
       const text = printable(tidy(item.textContent).replace(/\n+/g, ' '));
       const marker = ordered ? `${index + 1}.`.padEnd(lead) : ' '.repeat(lead);
-      if (!ordered) this.#bullets.push(lines.length);
+      const from = lines.length;
       wrapLines(text, perLine).forEach(([start, end], n) => {
         lines.push((n ? ' '.repeat(lead) : marker) + text.slice(start, end));
       });
+      this.#items.push({ line: from, count: lines.length - from });
     });
     this.#scale = scale;
     this.#cols = cols;
     this.#rows = Math.max(1, lines.length * LINE_ADVANCE * scale - scale);
     this.#source.set({ text: lines.join('\n'), scale });
-    this.style.height = `${this.#rows * pitch}px`;
+    // Half a line is left between one item and the next, so that an item
+    // of several lines reads as one thing.
+    const gaps = Math.max(0, this.#items.length - 1) * ITEM_GAP * scale;
+    this.style.height = `${(this.#rows + gaps) * pitch}px`;
   }
 
   paintDots({ over, now }) {
     if (!this.#cols) return;
     const scale = this.#scale;
-    over.drawImage(
-      this.#source.frame(now, { cols: this.#cols, rows: this.#rows, overlay: true }),
-      0,
-      0,
-    );
+    const step = LINE_ADVANCE * scale;
+    const text = this.#source.frame(now, { cols: this.#cols, rows: this.#rows, overlay: true });
+    const ordered = this.hasAttribute('ordered');
     over.fillStyle = INK;
-    for (const line of this.#bullets) {
-      over.fillRect(scale, line * LINE_ADVANCE * scale + 2 * scale, 3 * scale, 3 * scale);
-    }
+    this.#items.forEach((item, index) => {
+      // Each item's lines are moved down by the gaps above it.
+      const from = item.line * step;
+      const tall = Math.min(item.count * step, this.#rows - from);
+      const down = index * ITEM_GAP * scale;
+      if (tall > 0) over.drawImage(text, 0, from, this.#cols, tall, 0, from + down, this.#cols, tall);
+      if (!ordered) over.fillRect(scale, from + down + 2 * scale, 3 * scale, 3 * scale);
+    });
   }
 }
 
