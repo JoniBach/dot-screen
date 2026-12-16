@@ -14,6 +14,7 @@
       }
     </style>
     <script type="module" src="../src/dot-ui.js"></script>
+    <script type="module" src="../src/dot-snake.js"></script>
   </head>
   <body>
     <dot-page pitch="3" pitch-narrow="2" min-size="0.1" cursor scrollbar>
@@ -35,6 +36,14 @@
             dot and handed to the screen as a picture.
           </dot-text>
           <dot-button href="games/snake/" icon="play">Play Snake</dot-button>
+        </dot-card>
+        <dot-card>
+          <dot-heading level="3" scale="2">Eat the page</dot-heading>
+          <dot-text>
+            A snake let loose on a page of dots. It eats whatever it passes over: these words, that button, all of
+            it. One element does it, on any page made with dot-ui. Stop, and the page is as it was.
+          </dot-text>
+          <dot-snake>Eat this page</dot-snake>
         </dot-card>
       </dot-grid>
     </dot-page>

@@ -552,6 +552,22 @@ box that scrolls inside the page keeps the browser's.
 In JSON they are `"theme": { "cursor": true, "scrollbar": true }`. Set either
 to `"auto"`, or leave it out, for the browser's own.
 
+### A snake that eats the page
+
+For fun, and as a worked example of a component that reads what the rest of
+the page has drawn:
+
+```html
+<script type="module" src="https://cdn.jsdelivr.net/npm/dot-screen/src/dot-snake.js"></script>
+<dot-snake>Eat this page</dot-snake>
+```
+
+Inside a `<dot-page>` it shows as a button. Press it and a snake sets off
+across the window, eating every dot it passes over: words, pictures,
+buttons. It grows as it eats, comes back on at the other side when it leaves
+an edge, and the game ends when it runs into itself. Arrow keys, W A S D or
+a swipe steer; Escape or the Stop button ends it, and the page is as it was.
+
 ### Accessibility
 
 dot-ui is built to let a page meet WCAG 2.2 at level AAA. Whether a page does

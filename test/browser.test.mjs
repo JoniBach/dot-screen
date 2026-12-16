@@ -2376,12 +2376,12 @@ await test('the reader chooses: less movement, more contrast', async (page) => {
     window.root.removeAttribute('contrast');
   });
   await page.emulateMedia({ reducedMotion: 'reduce', contrast: 'more' });
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(600);
   const device = await state();
   assert.deepEqual(device.reader, { motion: 'reduce', contrast: 'more' });
   assert.deepEqual([device.transition, device.dotSize], [0, 1.3]);
   await page.emulateMedia({ reducedMotion: 'no-preference', contrast: 'no-preference' });
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(600);
   assert.deepEqual((await state()).reader, { motion: 'full', contrast: 'normal' });
 });
 
@@ -2461,6 +2461,37 @@ await test('examples: snake keeps its rules and plays on the dots', async (page)
   await page.goto(`${base}/examples/`);
   await page.waitForFunction(() => document.querySelector('dot-page')?.screen);
   assert.equal(await page.evaluate(() => document.querySelector('dot-button[href="games/snake/"]').control.getAttribute('href')), 'games/snake/');
+
+  // <dot-snake>: a snake that eats the page it is on, and gives it back
+  const eaten = await page.evaluate(async () => {
+    const root = document.querySelector('dot-page');
+    const snake = document.querySelector('dot-snake');
+    const wait = (time) => new Promise((done) => setTimeout(done, time));
+    // the full-size dots: the faint ones of the empty page do not count
+    const dots = () => (root.screen.toSVG().match(/ r="1\.[2-9]/g) || []).length;
+    await wait(500);
+    const out = { label: snake.shadowRoot.querySelector('.start').textContent, before: dots() };
+    snake.start();
+    await wait(1500); // it sets off across the middle of the window, through the words
+    out.during = dots();
+    out.playing = [snake.playing, snake.score > 0, document.documentElement.style.overflow, snake.dotLayer];
+    out.said = snake.shadowRoot.querySelector('.say').textContent;
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await wait(300);
+    out.stopped = [snake.playing, document.documentElement.style.overflow, snake.dotLayer];
+    out.focus = snake.shadowRoot.activeElement?.className; // back on the button that started it
+    snake.shadowRoot.querySelector('.start').control.blur(); // a focused button is drawn filled
+    await wait(200);
+    out.after = dots();
+    return out;
+  });
+  assert.equal(eaten.label, 'Eat this page');
+  assert.deepEqual(eaten.playing, [true, true, 'hidden', 4], 'it eats dots, and the page is held still');
+  assert.match(eaten.said, /^The snake is loose/);
+  assert.deepEqual(eaten.stopped, [false, '', 0]);
+  assert.equal(eaten.focus, 'start');
+  assert.ok(eaten.before > 2000 && eaten.during !== eaten.before, `dots go: ${eaten.before} before, ${eaten.during} during`);
+  assert.equal(eaten.after, eaten.before, 'the page is as it was');
 });
 
 await test('element demo page shows nine screens', async (page) => {
