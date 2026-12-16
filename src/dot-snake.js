@@ -20,7 +20,8 @@ import { DotPart } from './dot-ui.js';
 import { textSource } from './dot-text.js';
 
 const CELL = 5; // dots across the snake, and from one of its cells to the next
-const GROW = 30; // dots eaten for each cell the snake grows
+const GROW = 30;
+const BAND = 19; // rows of dots at the foot of the window for the score and the Stop button // dots eaten for each cell the snake grows
 const WAYS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const KEYS = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
@@ -43,7 +44,7 @@ export class DotSnake extends DotPart {
   #score = 0;
   #total = 0; // dots there were to eat when the game began
   #moved = 0;
-  #words = textSource({ scale: 1, align: 'center', valign: 'bottom', backdrop: 'box', margin: 2, padding: 3 });
+  #words = textSource({ scale: 1, align: 'left', valign: 'bottom', backdrop: 'none', padding: 5 });
   #from = null;
   #swiped = false;
   #onKey = (event) => {
@@ -65,7 +66,7 @@ export class DotSnake extends DotPart {
     this.attachShadow({ mode: 'open' }).innerHTML =
       '<style>:host{display:inline-block;vertical-align:top}:host([hidden]){display:none!important}' +
       '.field{position:fixed;inset:0;z-index:5;touch-action:none}' +
-      '.stop{position:fixed;right:calc(var(--dot,3px)*8);top:calc(var(--dot,3px)*4);z-index:6;margin:0}' +
+      '.stop{position:fixed;right:calc(var(--dot,3px)*8);bottom:calc(var(--dot,3px)*2);z-index:6;margin:0}' +
       '.say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}' +
       '[hidden]{display:none!important}</style>' +
       '<dot-button class="start" icon="play">Eat this page</dot-button>' +
@@ -286,8 +287,14 @@ export class DotSnake extends DotPart {
     this.#words.set({
       text: this.#over
         ? `GAME OVER: ${share}% EATEN\n${touch ? 'TAP' : 'SPACE'} TO GO AGAIN`
-        : `${this.#score} DOTS  ${share}% EATEN`,
+        : `${share}% EATEN`,
     });
+    // The score and the Stop button have a band of their own along the foot.
+    const band = this.#over ? 29 : BAND;
+    over.fillStyle = '#000';
+    over.fillRect(0, rows - band, cols, band);
+    over.fillStyle = '#fff';
+    over.fillRect(0, rows - band, cols, 1);
     over.drawImage(this.#words.frame(now, { cols, rows, overlay: true }), 0, 0);
   }
 }
