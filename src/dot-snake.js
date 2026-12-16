@@ -43,6 +43,10 @@ export class DotSnake extends DotPart {
   #snake = []; // cells, head first
   #way = 'right';
   #turns = [];
+  #next = 'right'; // the way of the step now under way
+  #glide = 0; // dots of that step made so far
+  #fresh = []; // cells entered and not yet eaten
+  #frame = 0;
   #length = 6;
   #score = 0;
   #moved = 0;
@@ -180,6 +184,8 @@ export class DotSnake extends DotPart {
     document.documentElement.style.overflow = this.dataset.scroll ?? '';
     delete this.dataset.scroll;
     removeEventListener('keydown', this.#onKey);
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
     scrollTo({ top: this.#home, behavior: 'instant' });
     this.#say(`Stopped. ${this.#score} dots eaten.`);
     this.page?.reorder();
@@ -211,6 +217,9 @@ export class DotSnake extends DotPart {
     this.#over = false;
     this.#why = '';
     this.#turns = [];
+    this.#fresh = [];
+    this.#glide = 0;
+    this.#next = 'right';
     this.#way = 'right';
     this.#length = 6;
     this.#score = 0;
@@ -224,11 +233,16 @@ export class DotSnake extends DotPart {
 
   #turn(way) {
     if (this.#over || this.#turns.length >= 2) return;
-    const last = this.#turns[this.#turns.length - 1] ?? this.#way;
+    const last = this.#turns[this.#turns.length - 1] ?? this.#next;
     const [ax, ay] = WAYS[last];
     const [bx, by] = WAYS[way];
-    if (last === way || (ax + bx === 0 && ay + by === 0)) return;
-    this.#turns.push(way);
+    if (last === way) return;
+    // Not straight back: against the step under way, and against the one just made.
+    const [wx, wy] = WAYS[this.#way];
+    if (ax + bx === 0 && ay + by === 0) return;
+    if (!this.#turns.length && this.#glide === 0 && !(wx + bx === 0 && wy + by === 0)) {
+      this.#next = way; // the step has not begun to show: it can still change
+    } else this.#turns.push(way);
   }
 
   /** Which dots of the window are lit, from the page's two layers. */
@@ -257,9 +271,9 @@ export class DotSnake extends DotPart {
     this.#say(`Game over: the snake hit ${why}. ${this.#score} dots eaten.`);
   }
 
-  /** Move one cell, eating what is there, and bring the page along. */
+  /** Move one cell. What is there is eaten when the page is next drawn. */
   #step() {
-    if (this.#turns.length) this.#way = this.#turns.shift();
+    this.#way = this.#next;
     const [dx, dy] = WAYS[this.#way];
     const next = [this.#snake[0][0] + dx, this.#snake[0][1] + dy];
     if (next[0] < 0 || next[0] >= this.#cols) return this.#lose('the side');
@@ -269,43 +283,63 @@ export class DotSnake extends DotPart {
       return this.#lose('itself');
     }
     this.#snake.unshift(next);
-
-    // Eat the cell, if it is new, by what was read of the window this frame.
-    const at = next[1] * this.#cols + next[0];
-    if (!this.#gone[at]) {
-      this.#gone[at] = 1;
-      let ate = 0;
-      for (let y = next[1] * CELL - this.#top; y < next[1] * CELL - this.#top + CELL; y++) {
-        if (y < 0 || y >= this.#tall) continue;
-        for (let x = next[0] * CELL; x < next[0] * CELL + CELL && x < this.#wide; x++) {
-          ate += this.#lit[y * this.#wide + x];
-        }
-      }
-      const before = Math.floor(this.#score / GROW);
-      this.#score += ate;
-      this.#length += Math.floor(this.#score / GROW) - before;
-    }
+    this.#fresh.push(next);
     while (this.#snake.length > this.#length) this.#snake.pop();
+    // The way of the step after this one is settled now, so that it can be drawn as it is made.
+    if (this.#turns.length) this.#next = this.#turns.shift();
+  }
 
-    // The page follows the head: it is kept in the middle part of the window.
+  /**
+   * Once a frame, before the page is drawn: move the snake on, a dot at a
+   * time between its cells, and scroll the page so that its head stays in
+   * the middle of the window. Moving both by single dots is what makes the
+   * page glide under the snake.
+   */
+  #tick(now) {
+    this.#frame = 0;
+    if (!this.#playing) return;
+    const speed = Math.min(30, Number(this.getAttribute('speed') || 14) + this.#length / 12);
+    const each = 1000 / speed;
+    if (now - this.#moved > 400) this.#moved = now; // a hidden tab: do not make up the time
+    while (!this.#over && now - this.#moved >= each) {
+      this.#moved += each;
+      this.#step();
+    }
+    this.#glide = this.#over ? 0 : Math.min(CELL - 1, Math.floor(((now - this.#moved) / each) * CELL));
+
     const pitch = this.pitch;
-    const row = next[1] * CELL - Math.round(scrollY / pitch);
-    if (row > this.#tall * 0.6) scrollBy({ top: CELL * pitch, behavior: 'instant' });
-    else if (row < this.#tall * 0.4) scrollBy({ top: -CELL * pitch, behavior: 'instant' });
+    const tall = this.#tall || Math.round(innerHeight / pitch);
+    const head = this.#snake[0][1] * CELL + CELL / 2 + WAYS[this.#next][1] * this.#glide;
+    const most = Math.floor((document.documentElement.scrollHeight - innerHeight) / pitch);
+    const wanted = Math.max(0, Math.min(most, Math.round(head - tall / 2)));
+    const top = Math.round(scrollY / pitch);
+    // No more than a few dots a frame: the page catches up, it does not jump.
+    const to = top + Math.max(-4, Math.min(4, wanted - top));
+    if (to !== top) scrollTo({ top: to * pitch, behavior: 'instant' });
   }
 
   paintDots({ base, over, cols, rows, now }) {
     if (!this.#playing) return;
+    // The next frame's move is made before the page is drawn, so that the
+    // page and the snake are always drawn for the same moment.
+    if (!this.#frame) this.#frame = requestAnimationFrame((time) => this.#tick(time));
     // Read the page before anything of the game is drawn on it.
     this.#read(base, over, cols, rows);
     const top = (this.#top = Math.round(scrollY / this.pitch));
 
-    // Quicker as it grows.
-    const speed = Math.min(30, Number(this.getAttribute('speed') || 14) + this.#length / 12);
-    if (now - this.#moved > 400) this.#moved = now; // a hidden tab: do not make up the time
-    while (!this.#over && now - this.#moved >= 1000 / speed) {
-      this.#moved += 1000 / speed;
-      this.#step();
+    // Eat the cells entered since the last frame, by what the page shows there.
+    for (const [cx, cy] of this.#fresh.splice(0)) {
+      const at = cy * this.#cols + cx;
+      if (this.#gone[at]) continue;
+      this.#gone[at] = 1;
+      let ate = 0;
+      for (let y = cy * CELL - top; y < cy * CELL - top + CELL; y++) {
+        if (y < 0 || y >= rows) continue;
+        for (let x = cx * CELL; x < cx * CELL + CELL && x < cols; x++) ate += this.#lit[y * cols + x];
+      }
+      const before = Math.floor(this.#score / GROW);
+      this.#score += ate;
+      this.#length += Math.floor(this.#score / GROW) - before;
     }
 
     // Where the snake has been there are no dots, whatever the page has there.
@@ -324,11 +358,34 @@ export class DotSnake extends DotPart {
     if (foot < rows) over.fillRect(0, foot, cols, 1);
     // The snake: bright at the head, fainter to the tail.
     const flash = this.#over && Math.floor(now / 160) % 2 === 0;
+    const glide = this.#glide;
+    const count = this.#snake.length;
     this.#snake.forEach(([x, y], index) => {
-      const level = flash ? 90 : Math.round(255 - (150 * index) / Math.max(1, this.#snake.length - 1));
+      const level = flash ? 90 : Math.round(255 - (150 * index) / Math.max(1, count - 1));
       over.fillStyle = `rgb(${level},${level},${level})`;
-      over.fillRect(x * CELL, y * CELL - top, CELL, CELL);
+      let box = [x * CELL, y * CELL - top, CELL, CELL];
+      if (index === count - 1 && count > 1 && count >= this.#length && glide) {
+        // The tail draws in towards the rest, by as many dots as the head has gone on.
+        const [px, py] = this.#snake[count - 2];
+        if (px > x) box = [box[0] + glide, box[1], CELL - glide, CELL];
+        else if (px < x) box = [box[0], box[1], CELL - glide, CELL];
+        else if (py > y) box = [box[0], box[1] + glide, CELL, CELL - glide];
+        else box = [box[0], box[1], CELL, CELL - glide];
+      }
+      over.fillRect(...box);
     });
+    if (glide && count) {
+      // The head reaches into the next cell a dot at a time.
+      const [hx, hy] = this.#snake[0];
+      const [dx, dy] = WAYS[this.#next];
+      over.fillStyle = flash ? 'rgb(90,90,90)' : '#fff';
+      over.fillRect(
+        hx * CELL + (dx > 0 ? CELL : dx < 0 ? -glide : 0),
+        hy * CELL - top + (dy > 0 ? CELL : dy < 0 ? -glide : 0),
+        dx ? glide : CELL,
+        dy ? glide : CELL,
+      );
+    }
 
     // The score and the Stop button have a band of their own along the foot.
     const touch = matchMedia('(pointer: coarse)').matches;
