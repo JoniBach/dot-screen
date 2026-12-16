@@ -7,10 +7,12 @@
  *     <dot-snake>Eat this page</dot-snake>
  *   </dot-page>
  *
- * It shows as a button. Press it and a snake sets off across the window,
- * eating every dot it passes over: words, pictures, buttons, all of it. It
- * grows as it eats and the game ends when it runs into itself. The page is
- * not harmed: stop, and everything is as it was.
+ * It shows as a button. Press it and a snake sets off across the page,
+ * eating every dot it passes over: words, pictures, buttons, all of it. The
+ * page scrolls to follow it, up and down, so the whole page is its board.
+ * It grows as it eats. The game ends when it runs into itself, into either
+ * side of the window, or into the top or the bottom of the page. The page
+ * is not harmed: stop, and everything is as it was.
  *
  * Arrow keys or W, A, S and D steer, as does a swipe. Escape, or the Stop
  * button, ends it. Attributes: speed (cells a second to start with,
@@ -20,9 +22,10 @@ import { DotPart } from './dot-ui.js';
 import { textSource } from './dot-text.js';
 
 const CELL = 5; // dots across the snake, and from one of its cells to the next
-const GROW = 30;
-const BAND = 19; // rows of dots at the foot of the window for the score and the Stop button // dots eaten for each cell the snake grows
+const GROW = 30; // dots eaten for each cell the snake grows
+const BAND = 19; // rows of dots at the foot of the window for the score and the Stop button
 const WAYS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const SHORT = { 'the side': 'THE SIDE', 'the top of the page': 'THE TOP', 'the bottom of the page': 'THE END', itself: 'ITSELF' };
 const KEYS = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
   w: 'up', s: 'down', a: 'left', d: 'right',
@@ -31,19 +34,23 @@ const KEYS = {
 export class DotSnake extends DotPart {
   #playing = false;
   #over = false;
+  #why = '';
+  // The board is the whole page, in cells of CELL dots: as wide as the
+  // window and as tall as the document.
+  #cols = 0;
+  #rows = 0;
+  #gone = null; // a 1 for each cell the snake has been through
   #snake = []; // cells, head first
   #way = 'right';
   #turns = [];
   #length = 6;
-  #cols = 0; // the board, in cells
-  #rows = 0;
-  #wide = 0; // the window, in dots
-  #eaten = null; // a picture of the window: black where the dots are gone
-  #gone = null; // the same as a list of 0s and 1s
-  #lit = null; // what is on the page under the snake, this frame
   #score = 0;
-  #total = 0; // dots there were to eat when the game began
   #moved = 0;
+  #home = 0; // where the page was scrolled to when the game began
+  #lit = null; // the dots lit in the window, this frame
+  #wide = 0; // the window, in dots
+  #tall = 0;
+  #top = 0; // the row of the page's dots at the top of the window, this frame
   #words = textSource({ scale: 1, align: 'left', valign: 'bottom', backdrop: 'none', padding: 5 });
   #from = null;
   #swiped = false;
@@ -116,9 +123,25 @@ export class DotSnake extends DotPart {
     return this.#playing;
   }
 
+  /** Whether the game that is on has been lost. */
+  get over() {
+    return this.#over;
+  }
+
   /** Dots eaten in this game. */
   get score() {
     return this.#score;
+  }
+
+  /** Where the snake's head is on the board, and how big the board is, in cells. */
+  get head() {
+    const [x, y] = this.#snake[0] ?? [0, 0];
+    return { x, y, cols: this.#cols, rows: this.#rows };
+  }
+
+  /** Turn the snake: 'up', 'down', 'left' or 'right'. */
+  steer(way) {
+    if (WAYS[way]) this.#turn(way);
   }
 
   // While it plays it is drawn over everything else, across the whole window.
@@ -135,12 +158,13 @@ export class DotSnake extends DotPart {
     return this.#playing;
   }
 
-  /** Let the snake loose on the page as it stands in the window. */
+  /** Let the snake loose on the page, from where the window is now. */
   start() {
     if (this.#playing || !this.page) return;
     this.#playing = true;
+    this.#home = scrollY;
     this.#show(true);
-    // The page stays where it is while it is eaten.
+    // Only the snake scrolls the page while it is eaten.
     this.dataset.scroll = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     addEventListener('keydown', this.#onKey);
@@ -148,7 +172,7 @@ export class DotSnake extends DotPart {
     this.shadowRoot.querySelector('.stop').control?.focus({ preventScroll: true });
   }
 
-  /** End the game and give the page back. */
+  /** End the game and give the page back, where it was. */
   stop() {
     if (!this.#playing) return;
     this.#playing = false;
@@ -156,6 +180,7 @@ export class DotSnake extends DotPart {
     document.documentElement.style.overflow = this.dataset.scroll ?? '';
     delete this.dataset.scroll;
     removeEventListener('keydown', this.#onKey);
+    scrollTo({ top: this.#home, behavior: 'instant' });
     this.#say(`Stopped. ${this.#score} dots eaten.`);
     this.page?.reorder();
     this.shadowRoot.querySelector('.start').control?.focus({ preventScroll: true });
@@ -172,18 +197,28 @@ export class DotSnake extends DotPart {
     this.shadowRoot.querySelector('.say').textContent = text;
   }
 
-  /** A new snake on an uneaten page. */
+  /** A new snake on an uneaten page, in the middle of the window. */
   #begin() {
+    const pitch = this.pitch;
+    // Keep the page on whole dots, so that it does not shift under the snake.
+    scrollTo({ top: Math.round(scrollY / pitch) * pitch, behavior: 'instant' });
+    const wide = Math.round(innerWidth / pitch);
+    const tall = Math.round(innerHeight / pitch);
+    const page = Math.floor(document.documentElement.scrollHeight / pitch);
+    this.#cols = Math.floor(wide / CELL);
+    this.#rows = Math.max(1, Math.floor((page - BAND) / CELL)); // the foot of the page is clear of the band
+    this.#gone = new Uint8Array(this.#cols * this.#rows);
     this.#over = false;
-    this.#snake = [];
+    this.#why = '';
     this.#turns = [];
     this.#way = 'right';
     this.#length = 6;
     this.#score = 0;
-    this.#total = 0;
-    this.#eaten = null;
+    const y = Math.min(this.#rows - 1, Math.floor((Math.round(scrollY / pitch) + tall / 2) / CELL));
+    const x = Math.max(this.#length, Math.floor(this.#cols / 4));
+    this.#snake = Array.from({ length: this.#length }, (_, i) => [x - i, y]);
     this.#moved = performance.now();
-    this.#say('The snake is loose. Arrow keys or a swipe steer it. Escape stops.');
+    this.#say('The snake is loose. Arrow keys or a swipe steer it, and the page follows. Escape stops.');
     this.page?.invalidate();
   }
 
@@ -212,57 +247,58 @@ export class DotSnake extends DotPart {
         lit[i] = (inverted ? grey < 200 : grey > 50) ? 1 : 0;
       } else lit[i] = 0;
     }
-    return lit;
+    this.#wide = cols;
+    this.#tall = rows;
   }
 
-  /** Move one cell, eating what is there. */
+  #lose(why) {
+    this.#over = true;
+    this.#why = why;
+    this.#say(`Game over: the snake hit ${why}. ${this.#score} dots eaten.`);
+  }
+
+  /** Move one cell, eating what is there, and bring the page along. */
   #step() {
     if (this.#turns.length) this.#way = this.#turns.shift();
     const [dx, dy] = WAYS[this.#way];
-    const head = this.#snake[0];
-    // Off one edge of the window and on at the other.
-    const next = [(head[0] + dx + this.#cols) % this.#cols, (head[1] + dy + this.#rows) % this.#rows];
+    const next = [this.#snake[0][0] + dx, this.#snake[0][1] + dy];
+    if (next[0] < 0 || next[0] >= this.#cols) return this.#lose('the side');
+    if (next[1] < 0) return this.#lose('the top of the page');
+    if (next[1] >= this.#rows) return this.#lose('the bottom of the page');
     if (this.#snake.slice(0, -1).some((part) => part[0] === next[0] && part[1] === next[1])) {
-      this.#over = true;
-      const share = this.#total ? Math.round((this.#score / this.#total) * 100) : 0;
-      this.#say(`Game over. ${this.#score} dots eaten: ${share} percent of the page.`);
-      return;
+      return this.#lose('itself');
     }
     this.#snake.unshift(next);
-    let ate = 0;
-    for (let y = next[1] * CELL; y < next[1] * CELL + CELL; y++) {
-      for (let x = next[0] * CELL; x < next[0] * CELL + CELL; x++) {
-        const at = y * this.#wide + x;
-        if (this.#gone[at]) continue;
-        this.#gone[at] = 1;
-        ate += this.#lit[at];
+
+    // Eat the cell, if it is new, by what was read of the window this frame.
+    const at = next[1] * this.#cols + next[0];
+    if (!this.#gone[at]) {
+      this.#gone[at] = 1;
+      let ate = 0;
+      for (let y = next[1] * CELL - this.#top; y < next[1] * CELL - this.#top + CELL; y++) {
+        if (y < 0 || y >= this.#tall) continue;
+        for (let x = next[0] * CELL; x < next[0] * CELL + CELL && x < this.#wide; x++) {
+          ate += this.#lit[y * this.#wide + x];
+        }
       }
+      const before = Math.floor(this.#score / GROW);
+      this.#score += ate;
+      this.#length += Math.floor(this.#score / GROW) - before;
     }
-    this.#eaten.getContext('2d').fillRect(next[0] * CELL, next[1] * CELL, CELL, CELL);
-    const before = Math.floor(this.#score / GROW);
-    this.#score += ate;
-    this.#length += Math.floor(this.#score / GROW) - before;
     while (this.#snake.length > this.#length) this.#snake.pop();
+
+    // The page follows the head: it is kept in the middle part of the window.
+    const pitch = this.pitch;
+    const row = next[1] * CELL - Math.round(scrollY / pitch);
+    if (row > this.#tall * 0.6) scrollBy({ top: CELL * pitch, behavior: 'instant' });
+    else if (row < this.#tall * 0.4) scrollBy({ top: -CELL * pitch, behavior: 'instant' });
   }
 
   paintDots({ base, over, cols, rows, now }) {
     if (!this.#playing) return;
     // Read the page before anything of the game is drawn on it.
-    const lit = this.#read(base, over, cols, rows);
-    if (!this.#eaten || this.#eaten.width !== cols || this.#eaten.height !== rows) {
-      // A new game, or a window of a new size: nothing is eaten yet.
-      this.#eaten = Object.assign(document.createElement('canvas'), { width: cols, height: rows });
-      this.#eaten.getContext('2d').fillStyle = '#000';
-      this.#gone = new Uint8Array(cols * rows);
-      this.#wide = cols;
-      this.#cols = Math.floor(cols / CELL);
-      this.#rows = Math.floor(rows / CELL);
-      const y = Math.floor(this.#rows / 2);
-      this.#snake = Array.from({ length: this.#length }, (_, i) => [Math.floor(this.#cols / 4) - i, y]);
-      this.#snake = this.#snake.map(([x, sy]) => [(x + this.#cols) % this.#cols, sy]);
-      this.#total = lit.reduce((sum, dot) => sum + dot, 0);
-      this.#moved = now;
-    }
+    this.#read(base, over, cols, rows);
+    const top = (this.#top = Math.round(scrollY / this.pitch));
 
     // Quicker as it grows.
     const speed = Math.min(30, Number(this.getAttribute('speed') || 14) + this.#length / 12);
@@ -273,24 +309,35 @@ export class DotSnake extends DotPart {
     }
 
     // Where the snake has been there are no dots, whatever the page has there.
-    over.drawImage(this.#eaten, 0, 0);
+    over.fillStyle = '#000';
+    const first = Math.max(0, Math.floor(top / CELL));
+    const last = Math.min(this.#rows - 1, Math.ceil((top + rows) / CELL));
+    for (let y = first; y <= last; y++) {
+      for (let x = 0; x < this.#cols; x++) {
+        if (this.#gone[y * this.#cols + x]) over.fillRect(x * CELL, y * CELL - top, CELL, CELL);
+      }
+    }
+    // The ends of the page are walls: a line of dots where one is in sight.
+    over.fillStyle = '#fff';
+    if (top <= 0) over.fillRect(0, -top, cols, 1);
+    const foot = this.#rows * CELL - top;
+    if (foot < rows) over.fillRect(0, foot, cols, 1);
     // The snake: bright at the head, fainter to the tail.
     const flash = this.#over && Math.floor(now / 160) % 2 === 0;
     this.#snake.forEach(([x, y], index) => {
       const level = flash ? 90 : Math.round(255 - (150 * index) / Math.max(1, this.#snake.length - 1));
       over.fillStyle = `rgb(${level},${level},${level})`;
-      over.fillRect(x * CELL, y * CELL, CELL, CELL);
+      over.fillRect(x * CELL, y * CELL - top, CELL, CELL);
     });
 
-    const share = this.#total ? Math.min(100, Math.round((this.#score / this.#total) * 100)) : 0;
+    // The score and the Stop button have a band of their own along the foot.
     const touch = matchMedia('(pointer: coarse)').matches;
     this.#words.set({
       text: this.#over
-        ? `GAME OVER: ${share}% EATEN\n${touch ? 'TAP' : 'SPACE'} TO GO AGAIN`
-        : `${share}% EATEN`,
+        ? `GAME OVER\nHIT ${SHORT[this.#why]}: ${this.#score} DOTS\n${touch ? 'TAP' : 'SPACE'} TO GO AGAIN`
+        : `${this.#score} DOTS`,
     });
-    // The score and the Stop button have a band of their own along the foot.
-    const band = this.#over ? 29 : BAND;
+    const band = this.#over ? 39 : BAND;
     over.fillStyle = '#000';
     over.fillRect(0, rows - band, cols, band);
     over.fillStyle = '#fff';

@@ -2463,6 +2463,7 @@ await test('examples: snake keeps its rules and plays on the dots', async (page)
   assert.equal(await page.evaluate(() => document.querySelector('dot-button[href="games/snake/"]').control.getAttribute('href')), 'games/snake/');
 
   // <dot-snake>: a snake that eats the page it is on, and gives it back
+  await page.setViewportSize({ width: 800, height: 400 }); // short, so that the page scrolls
   const eaten = await page.evaluate(async () => {
     const root = document.querySelector('dot-page');
     const snake = document.querySelector('dot-snake');
@@ -2470,15 +2471,34 @@ await test('examples: snake keeps its rules and plays on the dots', async (page)
     // the full-size dots: the faint ones of the empty page do not count
     const dots = () => (root.screen.toSVG().match(/ r="1\.[2-9]/g) || []).length;
     await wait(500);
-    const out = { label: snake.shadowRoot.querySelector('.start').textContent, before: dots() };
+    const out = { label: snake.shadowRoot.querySelector('.start').textContent, before: dots(), tall: document.documentElement.scrollHeight };
     snake.start();
-    await wait(1500); // it sets off across the middle of the window, through the words
+    await wait(900); // it sets off across the middle of the window, through the words
     out.during = dots();
     out.playing = [snake.playing, snake.score > 0, document.documentElement.style.overflow, snake.dotLayer];
     out.said = snake.shadowRoot.querySelector('.say').textContent;
+    // going down, the page scrolls to follow
+    snake.steer('down');
+    await wait(1500);
+    out.down = [scrollY > 60, snake.over];
+    // and the bottom of the page is a wall
+    await new Promise((done) => {
+      const check = () => (snake.over ? done() : setTimeout(check, 100));
+      check();
+    });
+    out.end = [snake.over, snake.head.y === snake.head.rows - 1, snake.shadowRoot.querySelector('.say').textContent];
+    // space goes again; the side is a wall too
+    dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    await wait(100);
+    out.again = [snake.over, snake.score];
+    await new Promise((done) => {
+      const check = () => (snake.over ? done() : setTimeout(check, 100));
+      check();
+    });
+    out.side = [snake.head.x === snake.head.cols - 1, snake.shadowRoot.querySelector('.say').textContent];
     dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await wait(300);
-    out.stopped = [snake.playing, document.documentElement.style.overflow, snake.dotLayer];
+    out.stopped = [snake.playing, document.documentElement.style.overflow, snake.dotLayer, scrollY];
     out.focus = snake.shadowRoot.activeElement?.className; // back on the button that started it
     snake.shadowRoot.querySelector('.start').control.blur(); // a focused button is drawn filled
     await wait(200);
@@ -2486,11 +2506,18 @@ await test('examples: snake keeps its rules and plays on the dots', async (page)
     return out;
   });
   assert.equal(eaten.label, 'Eat this page');
-  assert.deepEqual(eaten.playing, [true, true, 'hidden', 4], 'it eats dots, and the page is held still');
+  assert.ok(eaten.tall > 500, 'the page is taller than the window');
+  assert.deepEqual(eaten.playing, [true, true, 'hidden', 4], 'it eats dots, and only the snake scrolls the page');
   assert.match(eaten.said, /^The snake is loose/);
-  assert.deepEqual(eaten.stopped, [false, '', 0]);
+  assert.deepEqual(eaten.down, [true, false], 'the page follows the snake down');
+  assert.deepEqual(eaten.end.slice(0, 2), [true, true], 'it dies at the bottom of the page');
+  assert.match(eaten.end[2], /^Game over: the snake hit the bottom of the page\. \d+ dots eaten\.$/);
+  assert.equal(eaten.again[0], false, 'space goes again');
+  assert.equal(eaten.side[0], true);
+  assert.match(eaten.side[1], /hit the side/);
+  assert.deepEqual(eaten.stopped, [false, '', 0, 0], 'stopping puts the page back where it was');
   assert.equal(eaten.focus, 'start');
-  assert.ok(eaten.before > 2000 && eaten.during !== eaten.before, `dots go: ${eaten.before} before, ${eaten.during} during`);
+  assert.ok(eaten.before > 1500 && eaten.during !== eaten.before, `dots go: ${eaten.before} before, ${eaten.during} during`);
   assert.equal(eaten.after, eaten.before, 'the page is as it was');
 });
 

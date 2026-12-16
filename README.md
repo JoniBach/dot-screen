@@ -563,10 +563,11 @@ the page has drawn:
 ```
 
 Inside a `<dot-page>` it shows as a button. Press it and a snake sets off
-across the window, eating every dot it passes over: words, pictures,
-buttons. It grows as it eats, comes back on at the other side when it leaves
-an edge, and the game ends when it runs into itself. Arrow keys, W A S D or
-a swipe steer; Escape or the Stop button ends it, and the page is as it was.
+across the page, eating every dot it passes over: words, pictures, buttons.
+The page scrolls to follow it, so the whole page is the board. It grows as
+it eats, and the game ends when it runs into itself, either side of the
+window, or the top or bottom of the page. Arrow keys, W A S D or a swipe
+steer; Escape or the Stop button ends it, and the page is as it was.
 
 ### Accessibility
 
