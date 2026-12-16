@@ -1278,6 +1278,8 @@ await test('dot-ui: lists, forms, progress, details, charts and backdrop', async
     out.form = Object.fromEntries(new FormData($('form')));
 
     out.progress = [$('bar').getAttribute('role'), $('bar').getAttribute('aria-valuenow'), $('busy').hasAttribute('aria-valuenow'), $('busy').animated];
+    $('bar').scrollIntoView({ block: 'center' }); // parts off the screen are not drawn
+    await frames();
     const half = lit($('bar'));
     $('bar').setAttribute('value', '60');
     await frames();
