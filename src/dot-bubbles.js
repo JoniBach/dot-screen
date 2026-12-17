@@ -281,10 +281,15 @@ export class DotBubbles extends DotPart {
       field.setPointerCapture(event.pointerId);
       if (this.#state === 'playing') this.#aimAt(event);
     });
-    // The button's click is the shot: a pointer's, or space or enter from the keyboard.
-    field.addEventListener('click', (event) => {
-      if (event.detail && this.#state === 'playing') this.#aimAt(event);
+    // Letting go is the shot, wherever the pointer has been dragged to. (A
+    // click would not do: after a drag on a touch screen there is none.)
+    field.addEventListener('pointerup', (event) => {
+      if (this.#state === 'playing') this.#aimAt(event);
       this.press();
+    });
+    // From the keyboard, space or enter on the button is a click with no pointer.
+    field.addEventListener('click', (event) => {
+      if (event.detail === 0) this.press();
     });
     field.addEventListener('keydown', (event) => {
       if (!this.#onPage) this.#keyed(event);

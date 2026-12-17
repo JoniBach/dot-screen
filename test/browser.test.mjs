@@ -2601,6 +2601,15 @@ await test('examples: bubbles pop in threes, fall when left hanging, and are sho
     out.flying = game.flying;
     for (let i = 0; i < 80 && game.flying; i++) await wait(100);
     out.landed = [game.state, game.flying, game.board.count === before + 1 || game.score > 0];
+    // dragging aims, and letting go shoots where the pointer was let go
+    const field = game.shadowRoot.querySelector('button');
+    const at = (type, x, y) => field.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 7, bubbles: true }));
+    at('pointerdown', box.left + box.width / 2, box.top + box.height / 2);
+    at('pointermove', box.left + box.width * 0.8, box.top + box.height / 2);
+    out.aimedRight = game.angle < Math.PI / 2;
+    at('pointerup', box.left + box.width * 0.8, box.top + box.height / 2);
+    out.released = game.flying;
+    for (let i = 0; i < 80 && game.flying; i++) await wait(100);
     // the arrow keys aim
     const was = game.angle;
     game.shadowRoot.querySelector('button').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
@@ -2613,6 +2622,7 @@ await test('examples: bubbles pop in threes, fall when left hanging, and are sho
   assert.ok(inPage.colours >= 5, `drawn in the page's dots, in colour: ${inPage.colours}`);
   assert.equal(inPage.flying, true);
   assert.deepEqual(inPage.landed, ['playing', false, true]);
+  assert.deepEqual([inPage.aimedRight, inPage.released], [true, true], 'letting go after a drag shoots');
   assert.equal(inPage.turned, true);
 
   // <dot-bubbles page>: played on the page itself, which it wrecks and then gives back
