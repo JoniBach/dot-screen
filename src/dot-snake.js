@@ -75,7 +75,8 @@ export class DotSnake extends DotPart {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' }).innerHTML =
-      '<style>:host{display:inline-block;vertical-align:top}:host([hidden]){display:none!important}' +
+      // (In a row it keeps its button's width: a row would otherwise squeeze it.)
+      '<style>:host{display:inline-block;vertical-align:top;flex:none!important}:host([hidden]){display:none!important}' +
       '.field{position:fixed;inset:0;z-index:5;touch-action:none}' +
       '.stop{position:fixed;right:calc(var(--dot,3px)*8);bottom:calc(var(--dot,3px)*2);z-index:6;margin:0}' +
       '.say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}' +

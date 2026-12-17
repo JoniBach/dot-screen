@@ -259,7 +259,8 @@ export class DotBubbles extends DotPart {
       '.field{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;' +
       'touch-action:pan-y}.field.playing{touch-action:none}' +
       // On the page itself: a button to begin with, and then the whole window.
-      ':host([page]){display:inline-block;vertical-align:top;margin:0}' +
+      // (In a row it keeps its button's width: a row would otherwise squeeze it.)
+      ':host([page]){display:inline-block;vertical-align:top;margin:0;flex:none!important}' +
       ':host([page]) .field{position:fixed;z-index:5}' +
       '.stop{position:fixed;right:calc(var(--dot,3px)*8);bottom:calc(var(--dot,3px)*2);z-index:6;margin:0}' +
       '.say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}</style>' +
