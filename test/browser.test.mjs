@@ -2470,8 +2470,10 @@ await test('examples: snake keeps its rules and plays on the dots', async (page)
     const wait = (time) => new Promise((done) => setTimeout(done, time));
     // the full-size dots: the faint ones of the empty page do not count
     const dots = () => (root.screen.toSVG().match(/ r="1\.[2-9]/g) || []).length;
+    document.querySelector('dot-text').scrollIntoView({ block: 'center' }); // words for it to eat
     await wait(500);
-    const out = { label: snake.shadowRoot.querySelector('.start').textContent, before: dots(), tall: document.documentElement.scrollHeight };
+    const home = scrollY;
+    const out = { label: snake.shadowRoot.querySelector('.start').textContent, before: dots(), tall: document.documentElement.scrollHeight, home };
     snake.start();
     await wait(900); // it sets off across the middle of the window, through the words
     out.during = dots();
@@ -2480,7 +2482,7 @@ await test('examples: snake keeps its rules and plays on the dots', async (page)
     // going down, the page scrolls to follow
     snake.steer('down');
     await wait(1500);
-    out.down = [scrollY > 60, snake.over];
+    out.down = [scrollY > home + 60, snake.over];
     // and the bottom of the page is a wall
     await new Promise((done) => {
       const check = () => (snake.over ? done() : setTimeout(check, 100));
@@ -2515,10 +2517,69 @@ await test('examples: snake keeps its rules and plays on the dots', async (page)
   assert.equal(eaten.again[0], false, 'space goes again');
   assert.equal(eaten.side[0], true);
   assert.match(eaten.side[1], /hit the side/);
-  assert.deepEqual(eaten.stopped, [false, '', 0, 0], 'stopping puts the page back where it was');
+  assert.deepEqual(eaten.stopped, [false, '', 0, eaten.home], 'stopping puts the page back where it was');
   assert.equal(eaten.focus, 'start');
   assert.ok(eaten.before > 1500 && eaten.during !== eaten.before, `dots go: ${eaten.before} before, ${eaten.during} during`);
   assert.equal(eaten.after, eaten.before, 'the page is as it was');
+});
+
+await test('examples: bubbles pop in threes, fall when left hanging, and are shot off the walls', async (page) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(`${base}/examples/games/bubbles/`);
+  await page.waitForFunction(() => window.bubbles?.board);
+  const rules = await page.evaluate(async () => {
+    const { createBoard, SIZE, DROP, LEAN } = await import('./bubbles.js');
+    const out = {};
+    const board = createBoard({ across: 6, colours: 3, random: () => 0 });
+    board.addRow([0, 0, 1, 1, 2, 2]);
+    out.lean = [board.lean, board.leans(0), board.leans(1)];
+    out.centres = [board.centre(0, 0), board.centre(1, 0)].map((p) => `${p.x},${p.y}`);
+    out.touch = board.neighbours(1, 0).map((cell) => cell.join(':')).sort();
+    // a third 2 under the two 2s pops all three
+    const two = board.place(1, 5, 2);
+    out.two = [two.popped.length, board.count];
+    // a third 0 pops the three of them
+    const zeros = board.place(1, 1, 0);
+    out.zeros = [zeros.popped.length, zeros.fell.length, board.rows[0].map((cell) => cell ?? '-').join('')];
+    // a 0 hung under the 1s, a 2 hung under that; then a third 1 pops the 1s and both fall
+    board.place(1, 3, 0);
+    board.place(2, 3, 2);
+    const third = board.place(1, 2, 1);
+    out.third = [third.popped.length, third.fell.map((b) => `${b.row}:${b.col}:${b.colour}`).sort()];
+    out.count = board.count;
+    // a new row pushes the pack down, and the rows keep their lean
+    const leaned = board.leans(0);
+    board.addRow([2, 2, 2, 2, 2, 2]);
+    out.pushed = [board.rows.length, board.leans(1) === leaned, board.leans(0) !== leaned];
+    out.gap = board.nearestGap(3.5, DROP * 2 + 3.5);
+    out.sizes = [SIZE, DROP, LEAN];
+    return out;
+  });
+  assert.deepEqual(rules.lean, [1, true, false]);
+  assert.deepEqual(rules.centres, ['6.5,3.5', '3.5,9.5']);
+  assert.deepEqual(rules.touch, ['0:0', '1:1', '2:0'], 'a cell at the left of a straight row touches one above, one beside, one below');
+  assert.deepEqual(rules.two, [3, 4], 'a third 2 under two 2s pops all three');
+  assert.deepEqual(rules.zeros, [3, 0, '--11--']);
+  assert.deepEqual(rules.third, [3, ['1:3:0', '2:3:2']], 'three 1s pop, and what hung from them falls');
+  assert.equal(rules.count, 0, 'the board is clear');
+  assert.deepEqual(rules.pushed.slice(1), [true, true], 'the rows keep their lean when a new one comes in');
+  assert.ok(rules.gap && rules.gap.row >= 1, 'a gap is found beside the pack');
+  assert.deepEqual(rules.sizes, [7, 6, 3]);
+
+  // on the page: space starts, then shoots; the shot bounces and comes to rest in the pack
+  assert.equal(await page.evaluate(() => window.bubbles.state), 'ready');
+  await page.keyboard.press(' ');
+  const before = await page.evaluate(() => window.bubbles.board.count);
+  await page.evaluate(() => (window.bubbles.angle = 0.5)); // low to the right: off the wall first
+  await page.keyboard.press(' ');
+  const flying = await page.evaluate(() => Boolean(window.bubbles.shot));
+  await page.waitForFunction(() => !window.bubbles.shot, null, { timeout: 8000 });
+  const after = await page.evaluate(() => [window.bubbles.state, window.bubbles.board.count, window.bubbles.score]);
+  assert.equal(flying, true);
+  assert.equal(after[0], 'playing');
+  assert.ok(after[1] === before + 1 || after[2] > 0, `the shot joined the pack or popped some: ${before} then ${after[1]}, score ${after[2]}`);
+  const colours = await page.evaluate(() => new Set(window.bubbles.screen.toSVG().match(/fill="#[0-9a-f]{6}"/g)).size);
+  assert.ok(colours >= 5, `the bubbles are in colour: ${colours} colours`);
 });
 
 await test('element demo page shows nine screens', async (page) => {

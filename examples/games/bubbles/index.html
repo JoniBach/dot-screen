@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bubbles in dots</title>
+    <meta
+      name="description"
+      content="A bubble shooter drawn on a grid of coloured dots with dot-screen. Aim, shoot, and pop three of a kind."
+    />
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #05060a;
+        color: #fff;
+        font: 16px/1.5 system-ui, sans-serif;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+        touch-action: none; /* a drag aims and does not scroll the page */
+      }
+      /* Kept for screen readers and the keyboard, shown when focused. */
+      .unseen {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      button.unseen:focus-visible,
+      a.unseen:focus-visible {
+        position: fixed;
+        left: 12px;
+        top: 12px;
+        width: auto;
+        height: auto;
+        min-height: 44px;
+        padding: 0 16px;
+        clip-path: none;
+        font: inherit;
+        color: #05060a;
+        background: #fff;
+        border: 0;
+        border-radius: 6px;
+        z-index: 2;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 class="unseen">Bubbles in dots</h1>
+    <p class="unseen" id="how">
+      Shoot bubbles up into the pack. Three or more of one colour touching are popped, and any left hanging fall. The
+      side walls and the top bounce. New rows push the pack down: the game is over when it reaches the line. Move the
+      pointer or drag to aim, and let go or click to shoot. On a keyboard the left and right arrows aim and space
+      shoots. Each colour also has its own pattern. This is a game of sight: it has no version for screen readers.
+    </p>
+    <button class="unseen" id="play" type="button" aria-describedby="how">Start</button>
+    <a class="unseen" href="../../">All examples</a>
+    <p class="unseen" id="status" role="status" aria-live="polite"></p>
+    <canvas id="screen" role="img" aria-label="The game board"></canvas>
+
+    <script type="module">
+      import { dotScreen, textSource } from '../../../src/dot-screen.js';
+      import { createBoard, SIZE, DROP, LEAN } from './bubbles.js';
+
+      const HUD = 12; // rows of dots kept at the top for the score
+      const FULL = 0.4; // a pixel this bright or brighter is a full dot
+      const SPEED = 190; // dots a second for a bubble in flight
+      const canvas = document.getElementById('screen');
+      const status = document.getElementById('status');
+      const play = document.getElementById('play');
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // Each colour is bright enough to be a full dot, and has a pattern of
+      // smaller dots of its own, so that it is not told by its colour alone.
+      const COLOURS = [
+        { name: 'red', rgb: [255, 70, 70], pattern: ['.......', '.......', '.......', '.......', '.......', '.......', '.......'] },
+        { name: 'yellow', rgb: [255, 220, 0], pattern: ['.......', '.......', '..###..', '..###..', '..###..', '.......', '.......'] },
+        { name: 'green', rgb: [60, 230, 110], pattern: ['...#...', '...#...', '...#...', '#######', '...#...', '...#...', '...#...'] },
+        { name: 'blue', rgb: [70, 150, 255], pattern: ['.......', '.......', '#######', '.......', '#######', '.......', '.......'] },
+        { name: 'pink', rgb: [240, 90, 255], pattern: ['..#.#..', '..#.#..', '..#.#..', '..#.#..', '..#.#..', '..#.#..', '..#.#..'] },
+      ];
+      const DISC = ['..###..', '.#####.', '#######', '#######', '#######', '.#####.', '..###..'];
+
+      /** A bubble as a small picture, at a brightness from 0 to 1. */
+      const sprites = new Map();
+      function sprite(colour, bright = 1) {
+        const level = Math.round(bright * 8);
+        const key = colour * 16 + level;
+        if (sprites.has(key)) return sprites.get(key);
+        const { rgb, pattern } = COLOURS[colour];
+        const luma = (rgb[0] * 54 + rgb[1] * 183 + rgb[2] * 19) / 256 / 255;
+        const picture = document.createElement('canvas');
+        picture.width = picture.height = SIZE;
+        const g = picture.getContext('2d');
+        DISC.forEach((line, y) => {
+          for (let x = 0; x < SIZE; x++) {
+            if (line[x] !== '#') continue;
+            // A pattern dot is the same colour, but dark enough to be drawn small.
+            const scale = (pattern[y][x] === '#' ? 0.05 / luma : 1) * (level / 8);
+            g.fillStyle = `rgb(${rgb.map((channel) => Math.round(channel * scale)).join(',')})`;
+            g.fillRect(x, y, 1, 1);
+          }
+        });
+        sprites.set(key, picture);
+        return picture;
+      }
+
+      const picture = document.createElement('canvas');
+      const pen = picture.getContext('2d');
+      const hud = textSource({ scale: 1, wrap: false, backdrop: 'none', padding: 2 });
+      const message = textSource({ scale: 1, align: 'center', valign: 'middle', backdrop: 'box', margin: 3 });
+
+      let board = null;
+      let state = 'ready'; // ready, playing, over
+      let score = 0;
+      let best = 0;
+      try {
+        best = Number(localStorage.getItem('dot-bubbles:best')) || 0;
+      } catch {
+        // No storage: the best score lasts for this visit.
+      }
+      let size = null; // where the board is on the screen, in dots
+      let angle = Math.PI / 2; // straight up
+      let loaded = 0; // the colour in the launcher
+      let next = 0; // and the one after it
+      let shot = null; // the bubble in flight: { x, y, dx, dy, colour }
+      let shots = 0; // since the last new row
+      let every = 6; // shots to a new row
+      let added = 0; // rows added so far
+      let effects = []; // popped and falling bubbles on their way out
+      let last = 0;
+
+      const pitch = () => Math.max(3, Math.min(6, Math.round(innerWidth / 104)));
+      const screen = dotScreen(canvas, {
+        source: { frame: draw },
+        overlay: [hud, message],
+        cell: pitch(),
+        color: '#ffffff',
+        background: '#05060a',
+        colorMode: 'picture', // a dot takes the colour of the picture under it
+        dotSize: 0.92,
+        // Brightness is size, but every bubble colour is bright enough to be full.
+        mode: (v) => (v >= FULL ? 1 : Math.max(0.13, Math.sqrt(v / FULL))),
+      });
+      addEventListener('resize', () => screen.set({ cell: pitch() }));
+
+      /** A board to fit the screen. A new size starts a new game. */
+      function fit(cols, rows) {
+        if (size && size.cols === cols && size.rows === rows) return;
+        const across = Math.max(6, Math.min(18, Math.floor((cols - 2 - LEAN) / SIZE)));
+        const wide = across * SIZE + LEAN;
+        const left = Math.floor((cols - wide) / 2);
+        size = {
+          cols,
+          rows,
+          across,
+          left,
+          right: left + wide,
+          top: HUD + 1,
+          launcher: { x: left + wide / 2, y: rows - 8 },
+          line: rows - 20, // a bubble that hangs below this ends the game
+        };
+        reset('ready');
+      }
+
+      function reset(to) {
+        board = createBoard({ across: size.across, colours: COLOURS.length });
+        const fill = Math.max(4, Math.min(9, Math.floor((size.line - size.top) / DROP / 2.4)));
+        for (let i = 0; i < fill; i++) board.addRow();
+        score = 0;
+        shots = 0;
+        every = 6;
+        added = 0;
+        shot = null;
+        effects = [];
+        angle = Math.PI / 2;
+        loaded = board.colourInPlay();
+        next = board.colourInPlay();
+        state = to;
+        say();
+      }
+
+      /** Put the words on the screen and tell screen readers what happened. */
+      function say(event) {
+        hud.set({ text: `SCORE ${score}` });
+        const touch = matchMedia('(pointer: coarse)').matches;
+        const texts = {
+          ready: `BUBBLES\nBEST ${best}\n\n${touch ? 'DRAG TO AIM\nLET GO TO SHOOT' : 'AIM WITH THE POINTER\nCLICK TO SHOOT'}\n\nPOP THREE OF A KIND`,
+          playing: '',
+          over: `GAME OVER\nSCORE ${score}\n\n${touch ? 'TAP' : 'SPACE'} TO PLAY AGAIN`,
+        };
+        message.set({ text: texts[state] });
+        play.textContent = state === 'over' ? 'Play again' : state === 'ready' ? 'Start' : 'Shoot';
+        if (event) status.textContent = event;
+      }
+
+      function finish() {
+        state = 'over';
+        shot = null;
+        if (score > best) {
+          best = score;
+          try {
+            localStorage.setItem('dot-bubbles:best', String(best));
+          } catch {
+            // Not kept.
+          }
+        }
+        say(`Game over. Score ${score}. Best ${best}.`);
+      }
+
+      /** Whether the pack has come down to the line. */
+      function tooLow() {
+        return size.top + board.lowest() * DROP + SIZE > size.line;
+      }
+
+      // ---- the flight of a bubble ----
+
+      /** Move a bubble one dot along its way. Returns where it lands, or 'gone', or nothing yet. */
+      function fly(ball) {
+        ball.x += ball.dx;
+        ball.y += ball.dy;
+        const half = SIZE / 2;
+        // The two sides and the top are walls that bounce.
+        if (ball.x < size.left + half) {
+          ball.x = 2 * (size.left + half) - ball.x;
+          ball.dx = -ball.dx;
+        } else if (ball.x > size.right - half) {
+          ball.x = 2 * (size.right - half) - ball.x;
+          ball.dx = -ball.dx;
+        }
+        // The pack: touching any bubble stops it there.
+        const row = Math.round((ball.y - size.top - half) / DROP);
+        for (let r = Math.max(0, row - 1); r <= row + 1; r++) {
+          const cells = board.rows[r];
+          if (!cells) continue;
+          for (let c = 0; c < cells.length; c++) {
+            if (cells[c] === null) continue;
+            const middle = board.centre(r, c);
+            const far = (middle.x + size.left - ball.x) ** 2 + (middle.y + size.top - ball.y) ** 2;
+            if (far < (SIZE - 1.2) ** 2) return board.nearestGap(ball.x - size.left, ball.y - size.top) ?? 'gone';
+          }
+        }
+        if (ball.y < size.top + half) {
+          ball.y = 2 * (size.top + half) - ball.y;
+          ball.dy = -ball.dy;
+        }
+        if (ball.y > size.rows + SIZE) return 'gone'; // back down past the launcher
+        return null;
+      }
+
+      /** A bubble at the launcher, on its way along the line of aim. */
+      function aimed() {
+        return { x: size.launcher.x, y: size.launcher.y, dx: Math.cos(angle), dy: -Math.sin(angle) };
+      }
+
+      function shoot() {
+        if (state !== 'playing' || shot) return;
+        shot = { ...aimed(), colour: loaded };
+        loaded = next;
+        next = board.colourInPlay();
+      }
+
+      /** The bubble has stopped: put it in the pack and see what goes. */
+      function land(cell) {
+        const colour = shot.colour;
+        shot = null;
+        if (cell && cell !== 'gone') {
+          const { popped, fell } = board.place(cell.row, cell.col, colour);
+          const now = performance.now();
+          for (const bubble of popped) effects.push({ ...bubble, ...board.centre(bubble.row, bubble.col), born: now, falls: false });
+          for (const bubble of fell) effects.push({ ...bubble, ...board.centre(bubble.row, bubble.col), born: now, falls: true });
+          score += popped.length * 10 + fell.length * 20;
+          if (popped.length) {
+            say(`Popped ${popped.length}${fell.length ? `, and ${fell.length} fell` : ''}. Score ${score}.`);
+          }
+        }
+        // A cleared board is refilled, with a prize.
+        if (board.count === 0) {
+          score += 100;
+          for (let i = 0; i < 4; i++) board.addRow();
+          shots = 0;
+        } else if (++shots >= every) {
+          shots = 0;
+          board.addRow();
+          added++;
+          if (added % 4 === 0 && every > 3) every--; // the rows come quicker as the game goes on
+        }
+        // The colours in hand must still be on the board.
+        const present = new Set(board.rows.flat().filter((c) => c !== null));
+        if (!present.has(loaded)) loaded = board.colourInPlay();
+        if (!present.has(next)) next = board.colourInPlay();
+        say();
+        if (tooLow()) finish();
+      }
+
+      function advance(now) {
+        const passed = Math.min(50, now - last);
+        last = now;
+        if (state !== 'playing' || !shot) return;
+        for (let moved = (SPEED * passed) / 1000; moved > 0 && shot; moved -= 1) {
+          const cell = fly(shot);
+          if (cell) land(cell);
+        }
+      }
+
+      // ---- the picture ----
+
+      function draw(now, { cols, rows }) {
+        if (picture.width !== cols || picture.height !== rows) {
+          picture.width = cols;
+          picture.height = rows;
+        }
+        fit(cols, rows);
+        advance(now);
+        const { left, right, top, launcher, line } = size;
+        const grey = (level) => `rgb(${level},${level},${level})`;
+        pen.fillStyle = '#000';
+        pen.fillRect(0, 0, cols, rows);
+
+        // The three walls, and the line the pack must not reach.
+        pen.fillStyle = grey(120);
+        pen.fillRect(left - 1, top - 1, right - left + 2, 1);
+        pen.fillRect(left - 1, top - 1, 1, rows - top + 1);
+        pen.fillRect(right, top - 1, 1, rows - top + 1);
+        pen.fillStyle = grey(16);
+        for (let x = left; x < right; x += 2) pen.fillRect(x, line, 1, 1);
+        // Shots left before a new row comes in: a square for each, at the top right.
+        pen.fillStyle = grey(255);
+        for (let i = 0; i < every - shots; i++) pen.fillRect(right - 3 - i * 4, 4, 3, 3);
+
+        // The pack.
+        board.rows.forEach((cells, r) => {
+          cells.forEach((colour, c) => {
+            if (colour === null) return;
+            const middle = board.centre(r, c);
+            pen.drawImage(sprite(colour), left + middle.x - SIZE / 2, top + middle.y - SIZE / 2);
+          });
+        });
+
+        // Popped bubbles fade where they were; fallen ones drop as they fade.
+        effects = effects.filter((effect) => now - effect.born < (effect.falls ? 500 : 220));
+        for (const effect of effects) {
+          const age = (now - effect.born) / (effect.falls ? 500 : 220);
+          const down = effect.falls && !still ? age * age * 60 : 0;
+          pen.drawImage(
+            sprite(effect.colour, Math.max(0.12, 1 - age)),
+            left + effect.x - SIZE / 2,
+            Math.round(top + effect.y - SIZE / 2 + down),
+          );
+        }
+
+        if (state !== 'over') {
+          // The line of aim: where a shot would go, walls and all, as small dots.
+          if (!shot) {
+            const ghost = aimed();
+            pen.fillStyle = grey(34);
+            for (let step = 0; step < 900; step++) {
+              const stops = fly(ghost);
+              if (stops) break;
+              if (step > 5 && step % 4 === 0) pen.fillRect(Math.round(ghost.x - 0.5), Math.round(ghost.y - 0.5), 1, 1);
+            }
+          }
+          // The launcher: the bubble to shoot, and the next one waiting beside it.
+          if (!shot) pen.drawImage(sprite(loaded), Math.round(launcher.x - SIZE / 2), Math.round(launcher.y - SIZE / 2));
+          pen.drawImage(sprite(next, 0.5), left + 2, Math.round(launcher.y - SIZE / 2));
+          if (shot) pen.drawImage(sprite(shot.colour), Math.round(shot.x - SIZE / 2), Math.round(shot.y - SIZE / 2));
+        }
+        return picture;
+      }
+
+      // ---- the pointer and the keyboard ----
+
+      const LEAST = 0.14; // radians from flat: a shot cannot go sideways for ever
+
+      function aimAt(event) {
+        if (!size) return;
+        const box = canvas.getBoundingClientRect();
+        const x = ((event.clientX - box.left) / box.width) * size.cols;
+        const y = ((event.clientY - box.top) / box.height) * size.rows;
+        const to = Math.atan2(size.launcher.y - y, x - size.launcher.x);
+        angle = Math.max(LEAST, Math.min(Math.PI - LEAST, to < -Math.PI / 2 ? Math.PI : to < 0 ? 0 : to));
+      }
+
+      /** Start, or play again; in a game it shoots. */
+      function press() {
+        if (state === 'playing') shoot();
+        else {
+          if (state === 'over') reset('playing');
+          state = 'playing';
+          say();
+        }
+      }
+
+      canvas.addEventListener('pointermove', aimAt);
+      canvas.addEventListener('pointerdown', (event) => {
+        canvas.setPointerCapture(event.pointerId);
+        if (state === 'playing') aimAt(event);
+      });
+      canvas.addEventListener('pointerup', (event) => {
+        if (state === 'playing') aimAt(event);
+        press();
+      });
+      play.addEventListener('click', press);
+      addEventListener('keydown', (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const turn = { ArrowLeft: 1, a: 1, ArrowRight: -1, d: -1 }[event.key];
+        if (turn) {
+          event.preventDefault();
+          angle = Math.max(LEAST, Math.min(Math.PI - LEAST, angle + turn * (event.shiftKey ? 0.01 : 0.04)));
+        } else if ((event.key === ' ' || event.key === 'Enter' || event.key === 'ArrowUp') && event.target !== play) {
+          event.preventDefault();
+          press();
+        }
+      });
+
+      // For the tests, and for anyone curious in the console.
+      window.bubbles = {
+        get board() { return board; },
+        get state() { return state; },
+        get score() { return score; },
+        get shot() { return shot; },
+        get size() { return size; },
+        get loaded() { return loaded; },
+        set loaded(colour) { loaded = colour; },
+        set angle(value) { angle = value; },
+        screen,
+        press,
+      };
+    </script>
+  </body>
+</html>

@@ -35,7 +35,7 @@ With no build step, import it straight from a CDN in a page:
 ## Try it
 
 Live: [a site made of dots, built from one JSON file](https://jonibach.github.io/dot-screen/),
-[examples, with a game of Snake](https://jonibach.github.io/dot-screen/examples/),
+[examples, with games of Snake and Bubbles](https://jonibach.github.io/dot-screen/examples/),
 [the picture and video demo](https://jonibach.github.io/dot-screen/demo/) and
 [the HTML element](https://jonibach.github.io/dot-screen/demo/element.html).
 
