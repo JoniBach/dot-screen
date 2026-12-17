@@ -28,6 +28,7 @@
       "default": "./src/dot-site.js"
     },
     "./snake": "./src/dot-snake.js",
+    "./bubbles": "./src/dot-bubbles.js",
     "./audit": {
       "types": "./src/dot-audit.d.ts",
       "default": "./src/dot-audit.js"

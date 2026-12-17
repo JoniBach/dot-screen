@@ -15,6 +15,7 @@
     </style>
     <script type="module" src="../src/dot-ui.js"></script>
     <script type="module" src="../src/dot-snake.js"></script>
+    <script type="module" src="../src/dot-bubbles.js"></script>
   </head>
   <body>
     <dot-page pitch="3" pitch-narrow="2" min-size="0.1" cursor scrollbar>
@@ -53,7 +54,21 @@
           </dot-text>
           <dot-snake>Eat this page</dot-snake>
         </dot-card>
+        <dot-card>
+          <dot-heading level="3" scale="2">Shoot the page</dot-heading>
+          <dot-text>
+            The bubble shooter played on the page itself. The pack comes down from the top of the window and crushes
+            what is under it, and every shot tears through the words in its way.
+          </dot-text>
+          <dot-bubbles page>Shoot this page</dot-bubbles>
+        </dot-card>
       </dot-grid>
+      <dot-heading level="2" scale="2">A game in the page</dot-heading>
+      <dot-text>
+        The same bubble shooter as one element, drawn in this page's own dots. The key under it is the element's
+        labels attribute.
+      </dot-text>
+      <dot-bubbles labels="Red, Yellow, Green, Blue, Pink"></dot-bubbles>
     </dot-page>
   </body>
 </html>

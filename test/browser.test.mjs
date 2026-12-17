@@ -2580,6 +2580,77 @@ await test('examples: bubbles pop in threes, fall when left hanging, and are sho
   assert.ok(after[1] === before + 1 || after[2] > 0, `the shot joined the pack or popped some: ${before} then ${after[1]}, score ${after[2]}`);
   const colours = await page.evaluate(() => new Set(window.bubbles.screen.toSVG().match(/fill="#[0-9a-f]{6}"/g)).size);
   assert.ok(colours >= 5, `the bubbles are in colour: ${colours} colours`);
+
+  // <dot-bubbles>: the same game as an element, in a page's own dots
+  await page.goto(`${base}/examples/`);
+  await page.waitForFunction(() => document.querySelector('dot-page')?.screen && document.querySelector('dot-bubbles:not([page])')?.board);
+  const inPage = await page.evaluate(async () => {
+    const game = document.querySelector('dot-bubbles:not([page])');
+    const root = document.querySelector('dot-page');
+    const wait = (time) => new Promise((done) => setTimeout(done, time));
+    game.scrollIntoView({ block: 'center' });
+    await wait(500);
+    const out = { ready: game.state, mode: root.screen.options.colorMode, name: game.shadowRoot.querySelector('button').getAttribute('aria-label') };
+    const box = game.getBoundingClientRect();
+    out.fits = [box.width > 300, box.height < innerHeight, box.height > 200];
+    out.colours = new Set(root.screen.toSVG().match(/fill="#[0-9a-f]{6}"/g)).size;
+    game.shadowRoot.querySelector('button').click(); // start
+    const before = game.board.count;
+    game.angle = 2.4; // up and to the left
+    game.shadowRoot.querySelector('button').click(); // shoot
+    out.flying = game.flying;
+    for (let i = 0; i < 80 && game.flying; i++) await wait(100);
+    out.landed = [game.state, game.flying, game.board.count === before + 1 || game.score > 0];
+    // the arrow keys aim
+    const was = game.angle;
+    game.shadowRoot.querySelector('button').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    out.turned = game.angle > was;
+    return out;
+  });
+  assert.deepEqual([inPage.ready, inPage.mode], ['ready', 'picture'], 'a game on the page puts the page in colour');
+  assert.match(inPage.name, /^Bubbles: a game/);
+  assert.deepEqual(inPage.fits, [true, true, true], 'it leaves room in the window to scroll the page by');
+  assert.ok(inPage.colours >= 5, `drawn in the page's dots, in colour: ${inPage.colours}`);
+  assert.equal(inPage.flying, true);
+  assert.deepEqual(inPage.landed, ['playing', false, true]);
+  assert.equal(inPage.turned, true);
+
+  // <dot-bubbles page>: played on the page itself, which it wrecks and then gives back
+  const wrecked = await page.evaluate(async () => {
+    const game = document.querySelector('dot-bubbles[page]');
+    const root = document.querySelector('dot-page');
+    const wait = (time) => new Promise((done) => setTimeout(done, time));
+    // the white dots are the page's words; the game's bubbles are in colour
+    const words = () => (root.screen.toSVG().match(/ r="1\.[2-9][^>]*fill="#ffffff"/g) || []).length;
+    scrollTo(0, 0);
+    await wait(500);
+    const out = { label: game.shadowRoot.querySelector('.start').textContent, idle: [game.playing, game.dotLayer], before: words() };
+    game.start();
+    await wait(400);
+    out.on = [game.playing, game.state, game.dotLayer, document.documentElement.style.overflow];
+    out.crushed = words(); // the pack is on the top of the page
+    for (const angle of [0.7, 1.2, 1.9, 2.5]) {
+      game.angle = angle;
+      game.press();
+      for (let i = 0; i < 80 && game.flying; i++) await wait(100);
+    }
+    await wait(300);
+    out.torn = words();
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await wait(400);
+    out.off = [game.playing, game.dotLayer, document.documentElement.style.overflow];
+    game.shadowRoot.querySelector('.start').control.blur(); // a focused button is drawn filled
+    await wait(300);
+    out.after = words();
+    return out;
+  });
+  assert.equal(wrecked.label, 'Shoot this page');
+  assert.deepEqual(wrecked.idle, [false, 0]);
+  assert.deepEqual(wrecked.on, [true, 'playing', 4, 'hidden']);
+  assert.ok(wrecked.crushed < wrecked.before, `the pack crushes the top of the page: ${wrecked.before} dots, then ${wrecked.crushed}`);
+  assert.ok(wrecked.torn < wrecked.crushed - 100, `shots tear through it: ${wrecked.crushed}, then ${wrecked.torn}`);
+  assert.deepEqual(wrecked.off, [false, 0, '']);
+  assert.equal(wrecked.after, wrecked.before, 'and the page is as it was');
 });
 
 await test('element demo page shows nine screens', async (page) => {

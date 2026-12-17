@@ -569,6 +569,32 @@ it eats, and the game ends when it runs into itself, either side of the
 window, or the top or bottom of the page. Arrow keys, W A S D or a swipe
 steer; Escape or the Stop button ends it, and the page is as it was.
 
+### A bubble shooter in the page
+
+```html
+<script type="module" src="https://cdn.jsdelivr.net/npm/dot-screen/src/dot-bubbles.js"></script>
+<dot-bubbles labels="Red, Yellow, Green, Blue, Pink"></dot-bubbles>
+```
+
+A bubble shooter drawn in the page's own dots, in colour. Bubbles come down
+from the top a row at a time; aim along the dotted line, bounce shots off the
+sides and the top, and pop three of a kind. Drag and let go, or point and
+click; with the keyboard, tab to it, aim with the left and right arrows and
+shoot with space. `labels` names the five colours in a key under the board,
+and at the end the game says which was popped most. It sends an `over` event
+with the score. The rules alone are `createBoard()` from the same module.
+
+With `page` it is a button, and the game is played on the page itself:
+
+```html
+<dot-bubbles page labels="Red, Yellow, Green, Blue, Pink">Shoot this page</dot-bubbles>
+```
+
+The pack comes down from the top of the window and crushes whatever of the
+page is under it. A shot tears through the words and pictures in its way, and
+a bubble that falls takes out what it falls through. Escape or the Stop
+button ends it, and the page is as it was.
+
 ### Accessibility
 
 dot-ui is built to let a page meet WCAG 2.2 at level AAA. Whether a page does
