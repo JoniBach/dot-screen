@@ -278,7 +278,11 @@ export class DotBubbles extends DotPart {
     const field = this.shadowRoot.querySelector('.field');
     field.addEventListener('pointermove', (event) => this.#aimAt(event));
     field.addEventListener('pointerdown', (event) => {
-      field.setPointerCapture(event.pointerId);
+      try {
+        field.setPointerCapture(event.pointerId); // so that a drag off the edge is still followed
+      } catch {
+        // A pointer that cannot be held is followed for as long as it is over the game.
+      }
       if (this.#state === 'playing') this.#aimAt(event);
     });
     // Letting go is the shot, wherever the pointer has been dragged to. (A
